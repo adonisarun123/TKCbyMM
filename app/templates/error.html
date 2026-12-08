@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% block title %}{{ 'Not found' if status == 404 else 'Error' }} · Keyword Radar{% endblock %}
+{% block content %}
+<section class="card" style="margin-top: 40px">
+  <div class="empty">
+    <div class="empty-icon">{{ icon('search') }}</div>
+    <h2>{{ 'Page not found' if status == 404 else "That didn't work" }}</h2>
+    <p>{{ detail if detail and detail != 'Not Found' else "The page you asked for doesn't exist. It may have been deleted, or the link is out of date." }}</p>
+    <div class="actions"><a class="btn primary" href="/">{{ icon('chevron-left') }}Back to domains</a></div>
+  </div>
+</section>
+{% endblock %}

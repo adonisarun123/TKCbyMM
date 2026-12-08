@@ -1,70 +1,137 @@
 {% extends "base.html" %}
+{% from "_macros.html" import icon, sev_counts, sev_bar, status_pill, delta, avatar %}
 {% block title %}Domains · Keyword Radar{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
     <h1>Domains</h1>
-    <p class="muted">Each client domain is crawled and checked against Search Console on its own schedule.</p>
+    <p class="lede">
+      {% if rows %}{{ portfolio.domains }} client domain{{ '' if portfolio.domains == 1 else 's' }}, each checked against Search Console and crawled on its own schedule.
+      {% else %}Add your client domains to start tracking search performance and on-site issues.{% endif %}
+    </p>
   </div>
   <div class="actions">
-    <a class="btn primary" href="/domains/new">Add domain</a>
+    <a class="btn primary" href="/domains/new">{{ icon('plus') }}Add domain</a>
   </div>
 </div>
 
 {% if setup %}
-<div class="flash warn setup">
-  <strong>Setup needed</strong>
-  <ul>
-  {% for item in setup %}
-    <li>{{ item.text }}{% for label, href in item.links %} <a href="{{ href }}">{{ label }}</a>{{ ',' if not loop.last }}{% endfor %}</li>
-  {% endfor %}
-  </ul>
+<div class="alert warn" role="region" aria-label="Setup needed">
+  {{ icon('alert') }}
+  <div class="alert-body">
+    <strong>Setup needed before scheduled reports can reach anyone</strong>
+    <ul>
+    {% for item in setup %}
+      <li>{{ item.text }}{% for label, href in item.links %} <a href="{{ href }}">{{ label }}</a>{{ ',' if not loop.last }}{% endfor %}</li>
+    {% endfor %}
+    </ul>
+  </div>
 </div>
 {% endif %}
 
 {% if not rows %}
-<section class="card empty">
-  <h2>No domains yet</h2>
-  <p class="muted">Add a client domain, or load the demo domain to see a complete report before connecting anything.</p>
-  <div class="actions center">
-    <a class="btn primary" href="/domains/new">Add domain</a>
-    <form method="post" action="/demo"><button class="btn" type="submit">Load demo domain</button></form>
+<section class="card">
+  <div class="empty">
+    <div class="empty-icon">{{ icon('globe') }}</div>
+    <h2>No domains yet</h2>
+    <p>Add a client domain to pull its Search Console data, crawl its pages and get a prioritised list of SEO and AEO fixes. Or load the demo domain to see a full report first.</p>
+    <div class="actions">
+      <a class="btn primary" href="/domains/new">{{ icon('plus') }}Add domain</a>
+      <form method="post" action="/demo"><button class="btn" type="submit">{{ icon('sparkles') }}Load demo domain</button></form>
+    </div>
   </div>
 </section>
 {% else %}
-<section class="card flush" {% if busy %}data-autorefresh="5"{% endif %}>
+
+{% set p = portfolio %}
+<section class="kpis" aria-label="All domains">
+  <div class="kpi">
+    <span class="kpi-label">{{ icon('pointer') }}Clicks</span>
+    <span class="kpi-value" title="{{ p.clicks|num }}">{{ p.clicks|compact }}</span>
+    <span class="kpi-foot">{{ delta(change(p.clicks_now, p.clicks_before), 'Compared with each domain\'s previous period') }}<span>latest reports, all domains</span></span>
+  </div>
+  <div class="kpi">
+    <span class="kpi-label">{{ icon('eye') }}Impressions</span>
+    <span class="kpi-value" title="{{ p.impressions|num }}">{{ p.impressions|compact }}</span>
+    <span class="kpi-foot">{{ delta(change(p.impressions_now, p.impressions_before), 'Compared with each domain\'s previous period') }}<span>latest reports, all domains</span></span>
+  </div>
+  <div class="kpi">
+    <span class="kpi-label">{{ icon('flag') }}Open issues</span>
+    <span class="kpi-value">{{ (p.high + p.medium + p.low)|num }}</span>
+    {{ sev_bar({'high': p.high, 'medium': p.medium, 'low': p.low}) }}
+    <span class="kpi-foot">{{ sev_counts({'high': p.high, 'medium': p.medium, 'low': p.low}) }}</span>
+  </div>
+  <div class="kpi">
+    <span class="kpi-label">{{ icon('calendar') }}Next automatic run</span>
+    {% if p.next_run %}
+    <span class="kpi-value" style="font-size: 1.35rem">{{ p.next_run.strftime('%a %d %b') }}</span>
+    <span class="kpi-foot">at {{ p.next_run.strftime('%H:%M') }} · {{ p.attention }} domain{{ '' if p.attention == 1 else 's' }} need{{ 's' if p.attention == 1 else '' }} attention</span>
+    {% else %}
+    <span class="kpi-value" style="font-size: 1.35rem">None</span>
+    <span class="kpi-foot">No domain has a schedule</span>
+    {% endif %}
+  </div>
+</section>
+
+<section class="card flush section-gap" {% if busy %}data-autorefresh="5"{% endif %}>
+  <div class="card-head">
+    <div>
+      <div class="card-title"><h2>All domains</h2><span class="count">{{ rows|length }}</span></div>
+      <p class="card-sub">Numbers are from each domain's latest report.</p>
+    </div>
+  </div>
   <div class="table-wrap">
-    <table class="table">
+    <table class="table domain-table">
       <thead>
-        <tr><th>Domain</th><th>Last run</th><th>Issues</th><th class="num">Clicks</th><th class="num">Impressions</th><th>Schedule</th><th></th></tr>
+        <tr>
+          <th>Domain</th>
+          <th>Issues</th>
+          <th class="num">Clicks</th>
+          <th class="num">Impressions</th>
+          <th>Runs</th>
+          <th><span class="sr-only">Actions</span></th>
+        </tr>
       </thead>
       <tbody>
-      {% for row in rows %}{% set d = row.domain %}{% set r = row.last_run %}
+      {% for row in rows %}{% set d = row.domain %}{% set r = row.last_run %}{% set st = r.stats if r and r.stats else {} %}{% set prev = st.get('previous') or {} %}
         <tr>
-          <td>
-            <a class="strong" href="/domains/{{ d.id }}">{{ d.name }}</a>
-            <div class="muted small">{{ d.site_url }}</div>
+          <td class="first">
+            <div class="cell-main">
+              {{ avatar(d.name) }}
+              <div class="cell-stack">
+                <a class="row-link truncate" href="/domains/{{ d.id }}">{{ d.name }}</a>
+                <span class="subtle small truncate">{{ d.site_url|host }}</span>
+              </div>
+            </div>
           </td>
-          <td>
-            {% if r %}<span class="status {{ r.status }}">{{ r.status }}</span>
-            <div class="muted small">{{ r.created_at|localtime }}</div>
-            {% else %}<span class="muted">Never</span>{% endif %}
+          <td class="health-cell" data-label="Issues">
+            {% if r and r.status == 'done' %}
+              {{ sev_bar(st.get('findings', {})) }}
+              {{ sev_counts(st.get('findings', {})) }}
+            {% elif r and r.status == 'failed' %}<span class="error-text small">Last run failed</span>
+            {% else %}<span class="subtle">–</span>{% endif %}
           </td>
-          <td>
-            {% if r and r.status == 'done' %}{% set f = r.stats.get('findings', {}) %}
-            <span class="sev high" title="High priority">{{ f.get('high', 0) }}</span>
-            <span class="sev medium" title="Medium priority">{{ f.get('medium', 0) }}</span>
-            <span class="sev low" title="Low priority">{{ f.get('low', 0) }}</span>
-            {% else %}<span class="muted">–</span>{% endif %}
+          <td class="num" data-label="Clicks">
+            {% if st.get('impressions') %}<div class="metric"><strong>{{ st.clicks|num }}</strong>{{ delta(change(st.get('clicks'), prev.get('clicks')), 'Compared with the previous ' ~ d.lookback_days ~ ' days') }}</div>
+            {% else %}<span class="subtle">–</span>{% endif %}
           </td>
-          <td class="num">{% if r and r.stats.get('impressions') %}{{ r.stats.clicks|num }}{% else %}<span class="muted">–</span>{% endif %}</td>
-          <td class="num">{% if r and r.stats.get('impressions') %}{{ r.stats.impressions|num }}{% else %}<span class="muted">–</span>{% endif %}</td>
-          <td>
-            {{ schedule_label(d) }}
-            {% if row.next_run %}<div class="muted small">Next {{ row.next_run|localtime }}</div>{% endif %}
+          <td class="num" data-label="Impressions">
+            {% if st.get('impressions') %}<div class="metric"><strong>{{ st.impressions|num }}</strong>{{ delta(change(st.get('impressions'), prev.get('impressions')), 'Compared with the previous ' ~ d.lookback_days ~ ' days') }}</div>
+            {% else %}<span class="subtle">–</span>{% endif %}
           </td>
-          <td class="right">
-            <form method="post" action="/domains/{{ d.id }}/run"><button class="btn small" type="submit">Run now</button></form>
+          <td data-label="Runs">
+            <div class="sched">
+              <span class="row nowrap" style="gap: 8px">
+                {% if r %}{{ status_pill(r.status) }}<span class="subtle xsmall" title="{{ r.created_at|localtime }}">{{ r.created_at|ago }}</span>
+                {% else %}<span class="status muted-pill">Never run</span>{% endif %}
+              </span>
+              <span class="next" {% if row.next_run %}title="Next run {{ row.next_run.strftime('%a %d %b %Y, %H:%M') }}"{% endif %}>{{ icon('clock', 'sm') }} {{ schedule_label(d) }}</span>
+            </div>
+          </td>
+          <td class="right row-actions">
+            <form method="post" action="/domains/{{ d.id }}/run" data-busy>
+              <button class="btn sm" type="submit" {% if r and r.status in ('queued', 'running') %}disabled{% endif %}>{{ icon('play', 'fill') }}Run now</button>
+            </form>
           </td>
         </tr>
       {% endfor %}

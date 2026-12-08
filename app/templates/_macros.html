@@ -1,0 +1,57 @@
+{# Shared UI pieces. Import with: {% from "_macros.html" import icon, ... %} #}
+
+{% macro icon(name, cls="") -%}
+<svg class="icon{% if cls %} {{ cls }}{% endif %}" aria-hidden="true" focusable="false"><use href="#i-{{ name }}"></use></svg>
+{%- endmacro %}
+
+{% set SEV = [('high', 'High', 'alert'), ('medium', 'Medium', 'alert-circle'), ('low', 'Low', 'info')] %}
+
+{# Severity counts as labelled chips: color is never the only cue. #}
+{% macro sev_counts(f, words=True) -%}
+<span class="sev-counts">
+  {%- for key, label, _ in SEV %}
+  {%- set n = f.get(key, 0) or 0 %}
+  <span class="sev-count {{ key }}{% if not n %} zero{% endif %}" title="{{ n }} {{ label|lower }} priority">
+    <span class="sev-dot" aria-hidden="true"></span><strong>{{ n|num }}</strong><span class="{{ 'sev-word' if words else 'sr-only' }}"> {{ label|lower }}</span>
+  </span>
+  {%- endfor %}
+</span>
+{%- endmacro %}
+
+{# Thin segmented bar: how one run's findings split by priority. The figures sit beside it. #}
+{% macro sev_bar(f, tall=False) -%}
+{%- set h, m, l = f.get('high', 0) or 0, f.get('medium', 0) or 0, f.get('low', 0) or 0 %}
+<span class="segbar{% if tall %} tall{% endif %}" role="img" aria-label="{{ h }} high, {{ m }} medium and {{ l }} low priority findings">
+  {%- if h + m + l %}
+  {%- for key, n in [('high', h), ('medium', m), ('low', l)] if n %}<span class="seg {{ key }}" style="flex-grow: {{ n }}"></span>{% endfor %}
+  {%- else %}<span class="seg none"></span>{% endif -%}
+</span>
+{%- endmacro %}
+
+{% macro sev_pill(severity) -%}
+{%- for key, label, glyph in SEV if key == severity %}<span class="sev-pill {{ key }}">{{ icon(glyph) }}{{ label }}</span>{% endfor -%}
+{%- endmacro %}
+
+{% macro status_pill(status) -%}
+{%- if status == 'done' %}<span class="status done">{{ icon('check-circle') }}Done</span>
+{%- elif status == 'failed' %}<span class="status failed">{{ icon('x-circle') }}Failed</span>
+{%- elif status == 'running' %}<span class="status running"><span class="spinner" aria-hidden="true"></span>Running</span>
+{%- elif status == 'queued' %}<span class="status running"><span class="spinner" aria-hidden="true"></span>Queued</span>
+{%- else %}<span class="status">{{ status }}</span>{% endif -%}
+{%- endmacro %}
+
+{# Change against the previous period. Green means better, whichever way the number moved. #}
+{% macro delta(c, note="") -%}
+{%- if c %}<span class="delta {{ c.cls }}"{% if note %} title="{{ note }}"{% endif %}>
+  {%- if c.dir == 'up' %}{{ icon('arrow-up') }}{% elif c.dir == 'down' %}{{ icon('arrow-down') }}{% else %}{{ icon('minus') }}{% endif -%}
+  {{ c.text }}<span class="sr-only">{{ ' (better)' if c.cls == 'good' else ' (worse)' if c.cls == 'bad' else '' }}</span></span>
+{%- endif %}
+{%- endmacro %}
+
+{% macro avatar(name, size="") -%}
+<span class="avatar{% if size %} {{ size }}{% endif %}" aria-hidden="true">{{ name|initials }}</span>
+{%- endmacro %}
+
+{% macro health_dot(h) -%}
+<span class="health-dot {{ h }}" title="{{ HEALTH[h] }}" aria-hidden="true"></span><span class="sr-only">{{ HEALTH[h] }}</span>
+{%- endmacro %}

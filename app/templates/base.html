@@ -1,26 +1,85 @@
-<!doctype html>
+{% from "_macros.html" import icon, health_dot %}<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
   <title>{% block title %}Keyword Radar{% endblock %}</title>
+  <script>
+    // Apply a saved theme before the first paint, so the page never flashes the wrong one.
+    try { var t = localStorage.getItem("kr-theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
+  <link rel="preload" href="/static/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/app.css?v={{ asset_version }}">
+  <link rel="icon" href="/static/favicon.svg?v={{ asset_version }}" type="image/svg+xml">
 </head>
 <body>
-  <header class="topbar">
-    <div class="wrap topbar-inner">
-      <a class="brand" href="/" aria-label="Keyword Radar home"><span class="brand-mark" aria-hidden="true"></span><span class="brand-name">Keyword Radar</span></a>
-      <nav class="topnav">
-        <a href="/" {% if nav == 'domains' %}aria-current="page"{% endif %}>Domains</a>
-        <a href="/accounts" {% if nav == 'accounts' %}aria-current="page"{% endif %}>Search Console</a>
-        <a href="/settings" {% if nav == 'settings' %}aria-current="page"{% endif %}>Settings</a>
+  {% include "_icons.html" %}
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <div class="shell">
+    <aside class="sidebar" id="sidebar" aria-label="Main navigation">
+      <div class="sidebar-head">
+        <a class="brand" href="/">
+          <svg class="brand-mark" aria-hidden="true" focusable="false"><use href="#i-logo"></use></svg>
+          <span class="brand-text">Keyword Radar<small>SEO &amp; AEO monitor</small></span>
+        </a>
+        <button class="icon-btn sidebar-close" type="button" data-nav-close aria-label="Close menu">{{ icon('x') }}</button>
+      </div>
+
+      <nav class="side-nav">
+        <a href="/" {% if nav == 'domains' and not current_domain %}aria-current="page"{% endif %}>{{ icon('layout') }}<span>Domains</span></a>
+        <a href="/accounts" {% if nav == 'accounts' %}aria-current="page"{% endif %}>{{ icon('plug') }}<span>Search Console</span></a>
+        <a href="/settings" {% if nav == 'settings' %}aria-current="page"{% endif %}>{{ icon('sliders') }}<span>Settings</span></a>
       </nav>
+
+      <div class="side-section">
+        <div class="side-label">
+          <span>Clients</span>
+          <a class="icon-btn small" href="/domains/new" aria-label="Add domain" title="Add domain">{{ icon('plus') }}</a>
+        </div>
+        {% if nav_domains %}
+        <ul class="side-domains">
+          {% for nd in nav_domains %}
+          <li><a href="/domains/{{ nd.id }}" {% if current_domain == nd.id %}aria-current="page"{% endif %}>{{ health_dot(nd.health) }}<span class="truncate">{{ nd.name }}</span></a></li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <p class="side-empty">No domains yet.</p>
+        {% endif %}
+      </div>
+
+      <div class="sidebar-foot">
+        <button class="theme-toggle" type="button" data-theme-toggle>
+          <span class="theme-icon light">{{ icon('moon') }}</span><span class="theme-icon dark">{{ icon('sun') }}</span>
+          <span class="theme-label" data-theme-label>Dark mode</span>
+        </button>
+        {% if app_user %}<span class="side-user">{{ icon('lock') }}Signed in as {{ app_user }}</span>{% endif %}
+      </div>
+    </aside>
+    <div class="scrim" data-nav-close hidden></div>
+
+    <div class="main-col">
+      <header class="mobile-bar">
+        <button class="icon-btn" type="button" data-nav-open aria-label="Open menu" aria-controls="sidebar" aria-expanded="false">{{ icon('menu') }}</button>
+        <a class="brand" href="/">
+          <svg class="brand-mark" aria-hidden="true" focusable="false"><use href="#i-logo"></use></svg>
+          <span class="brand-text">Keyword Radar</span>
+        </a>
+      </header>
+
+      <main id="main" class="content" tabindex="-1">
+        {% if flash %}
+        <div class="alert info toast" role="status">
+          {{ icon('check-circle') }}
+          <div class="alert-body">{{ flash }}</div>
+          <button class="icon-btn small" type="button" data-dismiss aria-label="Dismiss">{{ icon('x') }}</button>
+        </div>
+        {% endif %}
+        {% block content %}{% endblock %}
+      </main>
     </div>
-  </header>
-  <main class="wrap">
-    {% if flash %}<div class="flash">{{ flash }}</div>{% endif %}
-    {% block content %}{% endblock %}
-  </main>
-  <script src="/static/app.js?v={{ asset_version }}"></script>
+  </div>
+  <script src="/static/app.js?v={{ asset_version }}" defer></script>
 </body>
 </html>

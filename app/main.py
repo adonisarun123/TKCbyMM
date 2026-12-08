@@ -9,11 +9,13 @@ import secrets
 import zlib
 from collections import Counter
 from contextlib import asynccontextmanager
-from datetime import timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.exception_handlers import http_exception_handler
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -96,11 +98,91 @@ def cloud_words(rows: list, unit: str) -> list[dict]:
     words = [{
         "term": term,
         "size": round(0.85 + 1.9 * math.sqrt(value / top), 2),
-        "color": zlib.crc32(term.encode()) % 5,
+        # One hue, five steps: bigger words are also darker (lighter on dark backgrounds).
+        "tier": 1 + min(4, int(5 * math.sqrt(value / top))),
         "label": f"{value:,} {unit}",
         "order": zlib.crc32(term[::-1].encode()),
     } for term, value, _score in rows]
     return sorted(words, key=lambda w: w["order"])  # stable "shuffle" so the cloud isn't a sorted list
+
+
+HEALTH = {
+    "none": "Not run yet",
+    "running": "Running",
+    "failed": "Last run failed",
+    "high": "High-priority issues",
+    "medium": "Medium-priority issues",
+    "ok": "No major issues",
+}
+
+
+def health(run) -> str:
+    """One word for how a domain's latest run went, used for the status dots."""
+    if run is None:
+        return "none"
+    if run.status in ("queued", "running"):
+        return "running"
+    if run.status == "failed":
+        return "failed"
+    found = (run.stats or {}).get("findings", {})
+    if found.get("high"):
+        return "high"
+    if found.get("medium"):
+        return "medium"
+    return "ok"
+
+
+def _compact(value) -> str:
+    """1,284 / 12.9K / 4.2M for stat tiles."""
+    value = float(value or 0)
+    for size, suffix in ((1e9, "B"), (1e6, "M"), (1e4, "K")):
+        if abs(value) >= size:
+            text = f"{value / size:.1f}".rstrip("0").rstrip(".")
+            return f"{text}{suffix}"
+    return f"{int(round(value)):,}"
+
+
+def _ago(value) -> str:
+    if not value:
+        return ""
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    now = datetime.now(timezone.utc)
+    seconds = (now - value).total_seconds()
+    local, today = value.astimezone(settings.tz), now.astimezone(settings.tz)
+    if seconds < 60:
+        return "Just now"
+    if seconds < 3600:
+        return f"{int(seconds // 60)} min ago"
+    days = (today.date() - local.date()).days
+    if days == 0:
+        return f"Today, {local:%H:%M}"
+    if days == 1:
+        return f"Yesterday, {local:%H:%M}"
+    if days < 7:
+        return f"{local:%A}, {local:%H:%M}"
+    return local.strftime("%d %b %Y")
+
+
+def _isodate(value: str) -> str:
+    """2026-11-08 -> 8 Nov 2026."""
+    try:
+        day = datetime.strptime(value or "", "%Y-%m-%d")
+    except ValueError:
+        return value or ""
+    return f"{day.day} {day:%b %Y}"
+
+
+def _host(url: str) -> str:
+    host = urlparse(url or "").netloc or (url or "")
+    return host[4:] if host.startswith("www.") else host
+
+
+def _initials(name: str) -> str:
+    words = [w for w in re.split(r"[^A-Za-z0-9]+", name or "") if w]
+    if not words:
+        return "?"
+    return (words[0][0] + (words[1][0] if len(words) > 1 else "")).upper()
 
 
 def top_bars(rows: list, unit: str, limit: int = 15) -> list[dict]:
@@ -117,18 +199,24 @@ def change(current, previous, lower_is_better: bool = False, absolute: bool = Fa
         return None
     diff = current - previous if absolute else (current - previous) / previous
     if abs(diff) < (0.05 if absolute else 0.005):
-        return {"text": "no change", "cls": "flat"}
+        return {"text": "No change", "cls": "flat", "dir": "flat"}
     better = diff < 0 if lower_is_better else diff > 0
-    arrow = "▲" if diff > 0 else "▼"
-    return {"text": f"{arrow} {abs(diff):.1f}" if absolute else f"{arrow} {abs(diff):.0%}", "cls": "good" if better else "bad"}
+    text = f"{abs(diff):.1f}" if absolute else f"{abs(diff):.0%}"
+    return {"text": text, "cls": "good" if better else "bad", "dir": "up" if diff > 0 else "down"}
 
 
 templates.env.filters["localtime"] = _localtime
 templates.env.filters["shorturl"] = _shorturl
 templates.env.filters["num"] = lambda v: f"{int(v or 0):,}"
 templates.env.filters["pct"] = lambda v: f"{(v or 0):.1%}"
+templates.env.filters["compact"] = _compact
+templates.env.filters["ago"] = _ago
+templates.env.filters["host"] = _host
+templates.env.filters["isodate"] = _isodate
+templates.env.filters["initials"] = _initials
 templates.env.globals.update(
     schedule_label=scheduler.schedule_label, cloud_words=cloud_words, top_bars=top_bars, change=change,
+    health=health, HEALTH=HEALTH, KIND_LABELS={kind: v[0] for kind, v in KINDS.items()},
     DAYS=scheduler.DAYS, CLOUD_TABS=CLOUD_TABS,
     # Changes whenever a static file changes, so browsers never keep a stale stylesheet.
     asset_version=int(max(p.stat().st_mtime for p in (APP_DIR / "static").iterdir())),
@@ -137,7 +225,31 @@ templates.env.globals.update(
 
 def render(request: Request, name: str, **context) -> HTMLResponse:
     context.setdefault("flash", MESSAGES.get(request.query_params.get("msg", "")))
+    context.setdefault("current_domain", None)
+    context.setdefault("nav_domains", _nav_domains())
+    context.setdefault("app_user", settings.app_username if settings.app_password else "")
     return templates.TemplateResponse(request, name, context)
+
+
+def _nav_domains() -> list[dict]:
+    """Every domain with the health of its latest run, for the sidebar."""
+    with SessionLocal() as session:
+        latest = select(func.max(Run.id)).group_by(Run.domain_id)
+        runs = {row.domain_id: row for row in session.execute(
+            select(Run.domain_id, Run.status, Run.stats).where(Run.id.in_(latest)))}
+        return [{"id": d.id, "name": d.name, "health": health(runs.get(d.id))}
+                for d in session.scalars(select(Domain).order_by(Domain.name))]
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_error_page(request: Request, exc: StarletteHTTPException):
+    """Friendly pages for people; the JSON API and other clients keep FastAPI's JSON errors."""
+    wants_html = "text/html" in request.headers.get("accept", "")
+    if not wants_html or request.url.path.startswith("/api/") or exc.status_code not in (404, 405):
+        return await http_exception_handler(request, exc)
+    response = render(request, "error.html", status=exc.status_code, detail=exc.detail, nav="")
+    response.status_code = exc.status_code
+    return response
 
 
 # --- Access control ---------------------------------------------------------------
@@ -238,7 +350,7 @@ def _domain_form(request: Request, values: dict, errors: list[str], domain_id: i
         {(p["siteUrl"], a.email) for a in connected for p in a.properties or []}, key=lambda p: p[0]
     )
     return render(request, "domain_form.html", v=values, errors=errors, domain_id=domain_id,
-                  accounts=connected, properties=properties, nav="domains")
+                  accounts=connected, properties=properties, nav="domains", current_domain=domain_id)
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -251,7 +363,33 @@ def dashboard(request: Request):
             ).first()
             rows.append({"domain": domain, "last_run": last, "next_run": scheduler.next_run(domain.id)})
     busy = any(r["last_run"] and r["last_run"].status in ("queued", "running") for r in rows)
-    return render(request, "dashboard.html", rows=rows, busy=busy, setup=_setup_issues(rows), nav="domains")
+    return render(request, "dashboard.html", rows=rows, busy=busy, setup=_setup_issues(rows),
+                  portfolio=_portfolio(rows), nav="domains")
+
+
+def _portfolio(rows: list[dict]) -> dict:
+    """Totals across every domain's latest finished report, for the dashboard tiles."""
+    for r in rows:
+        r["health"] = health(r["last_run"])
+    stats = [r["last_run"].stats or {} for r in rows if r["last_run"] and r["last_run"].status == "done"]
+    compared = [s for s in stats if s.get("previous")]
+    next_runs = [r["next_run"] for r in rows if r["next_run"]]
+    return {
+        "domains": len(rows),
+        "reported": len(stats),
+        "clicks": sum(s.get("clicks", 0) for s in stats),
+        "impressions": sum(s.get("impressions", 0) for s in stats),
+        # Deltas only over domains that have a previous period to compare with.
+        "clicks_now": sum(s.get("clicks", 0) for s in compared),
+        "clicks_before": sum(s["previous"].get("clicks", 0) for s in compared),
+        "impressions_now": sum(s.get("impressions", 0) for s in compared),
+        "impressions_before": sum(s["previous"].get("impressions", 0) for s in compared),
+        "high": sum(s.get("findings", {}).get("high", 0) for s in stats),
+        "medium": sum(s.get("findings", {}).get("medium", 0) for s in stats),
+        "low": sum(s.get("findings", {}).get("low", 0) for s in stats),
+        "attention": sum(1 for r in rows if r["health"] in ("high", "failed")),
+        "next_run": min(next_runs) if next_runs else None,
+    }
 
 
 def _setup_issues(rows: list[dict]) -> list[dict]:
@@ -343,8 +481,10 @@ def _group_findings(findings: list[Finding]) -> list[dict]:
     for f in findings:
         label, category, advice = KINDS[f.kind]
         group = groups.setdefault(f.kind, {"kind": f.kind, "label": label, "category": category,
-                                           "advice": advice, "severity": "low", "items": []})
+                                           "advice": advice, "severity": "low", "items": [],
+                                           "counts": {"high": 0, "medium": 0, "low": 0}})
         group["items"].append(f)
+        group["counts"][f.severity] = group["counts"].get(f.severity, 0) + 1
         if SEVERITY_ORDER[f.severity] < SEVERITY_ORDER[group["severity"]]:
             group["severity"] = f.severity
     return sorted(groups.values(), key=lambda g: (
@@ -388,7 +528,14 @@ def domain_detail(request: Request, domain_id: int):
         category_counts=Counter(f.category for f in findings), categories=CATEGORY_ORDER,
         total_findings=len(findings), top_queries=top_queries, top_pages=top_pages, next_run=scheduler.next_run(domain_id),
         running=pipeline.is_running(domain_id), account_label=account_label, nav="domains",
+        current_domain=domain_id, priorities=_priorities(findings),
     )
+
+
+def _priorities(findings: list[Finding], limit: int = 6) -> list[Finding]:
+    """The most urgent findings for the report overview: high first, then by impressions."""
+    ranked = sorted(findings, key=lambda f: (SEVERITY_ORDER[f.severity], -(f.impressions or 0), f.id))
+    return ranked[:limit]
 
 
 @app.get("/api/runs/{run_id}")
