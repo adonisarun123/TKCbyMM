@@ -23,7 +23,7 @@ from . import accounts, demo, pipeline, scheduler
 from .analysis.findings import CATEGORY_ORDER, KINDS, SEVERITY_ORDER
 from .config import settings
 from .db import SessionLocal, init_db
-from .models import Domain, Finding, GoogleAccount, QueryRow, Run, split_list
+from .models import Domain, Finding, GoogleAccount, QueryRow, Run, split_list, utcnow
 from .notify.email import EmailError, send_email
 from .sources import google_auth, gsc
 
@@ -251,7 +251,27 @@ def dashboard(request: Request):
             ).first()
             rows.append({"domain": domain, "last_run": last, "next_run": scheduler.next_run(domain.id)})
     busy = any(r["last_run"] and r["last_run"].status in ("queued", "running") for r in rows)
-    return render(request, "dashboard.html", rows=rows, busy=busy, nav="domains")
+    return render(request, "dashboard.html", rows=rows, busy=busy, setup=_setup_issues(rows), nav="domains")
+
+
+def _setup_issues(rows: list[dict]) -> list[dict]:
+    """Things that stop scheduled reports from reaching anyone, or stop a crawl, shown on the dashboard."""
+    issues = []
+    emailing = [r["domain"] for r in rows
+                if r["domain"].is_active and r["domain"].schedule != "off" and r["domain"].email_mode != "never"]
+    if emailing and settings.smtp_problem:
+        issues.append({"text": f"Scheduled reports can't be emailed. {settings.smtp_problem}",
+                       "links": [("Settings", "/settings")]})
+    missing = [d for d in emailing if not d.email_list]
+    if missing:
+        issues.append({"text": "No alert emails set, so scheduled reports go to nobody:",
+                       "links": [(d.name, f"/domains/{d.id}/edit") for d in missing]})
+    blocked = [r["domain"] for r in rows
+               if r["last_run"] and ((r["last_run"].stats or {}).get("sitemaps") or {}).get("blocked")]
+    if blocked:
+        issues.append({"text": "The site's firewall blocks the crawler, so page checks were skipped:",
+                       "links": [(d.name, f"/domains/{d.id}") for d in blocked]})
+    return issues
 
 
 @app.get("/domains/new", response_class=HTMLResponse)
@@ -287,8 +307,11 @@ async def update_domain(request: Request, domain_id: int):
         return _domain_form(request, values, errors, domain_id)
     with SessionLocal() as session:
         domain = _get_domain(session, domain_id)
+        before = scheduler.schedule_key(domain)
         for key, value in values.items():
             setattr(domain, key, value)
+        if scheduler.schedule_key(domain) != before:
+            domain.schedule_set_at = utcnow()
         session.commit()
         scheduler.sync_domain(domain)
     return RedirectResponse(f"/domains/{domain_id}?msg=saved", status_code=303)

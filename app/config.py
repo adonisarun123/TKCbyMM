@@ -20,6 +20,15 @@ def _number(name: str, default: float) -> float:
         return default
 
 
+# Domains used by the sample values in .env.example.
+PLACEHOLDER_DOMAINS = ("example.com", "example.org", "example.net", "your-agency.com")
+
+
+def _is_placeholder(value: str) -> bool:
+    value = value.lower().rstrip(">").strip()
+    return any(value == d or value.endswith("." + d) or value.endswith("@" + d) for d in PLACEHOLDER_DOMAINS)
+
+
 class Settings:
     def __init__(self) -> None:
         self.data_dir = BASE_DIR / "data"
@@ -55,8 +64,21 @@ class Settings:
         self.crawl_delay = _number("CRAWL_DELAY_SECONDS", 0.3)
 
     @property
+    def smtp_problem(self) -> str:
+        """Why email can't be sent with the current settings, or "" when they look usable."""
+        if not self.smtp_host:
+            return "SMTP_HOST is not set in .env."
+        if not self.smtp_from:
+            return "SMTP_FROM is not set in .env."
+        if any(_is_placeholder(v) for v in (self.smtp_host, self.smtp_from, self.smtp_user)):
+            return "The SMTP settings in .env are still the examples copied from .env.example."
+        if self.smtp_user and not self.smtp_password:
+            return "SMTP_USER is set but SMTP_PASSWORD is empty, so the mail server would refuse the login."
+        return ""
+
+    @property
     def smtp_configured(self) -> bool:
-        return bool(self.smtp_host and self.smtp_from)
+        return not self.smtp_problem
 
     @property
     def oauth_configured(self) -> bool:

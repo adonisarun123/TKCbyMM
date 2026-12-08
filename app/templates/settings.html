@@ -36,6 +36,7 @@
     <dt>Sender</dt><dd>{% if s.smtp_from %}<code>{{ s.smtp_from }}</code>{% else %}<span class="muted">SMTP_FROM is not set</span>{% endif %}</dd>
     <dt>Login</dt><dd>{% if s.smtp_user %}<code>{{ s.smtp_user }}</code>, password {{ 'set' if s.smtp_password else 'not set' }}{% else %}<span class="muted">none</span>{% endif %}</dd>
   </dl>
+  {% if s.smtp_problem %}<div class="flash warn">{{ s.smtp_problem }} Fill in the <code>SMTP_*</code> lines in <code>.env</code> and restart the app.</div>{% endif %}
   {% if test_result %}<div class="flash {{ '' if test_result[0] else 'error' }}">{{ test_result[1] }}</div>{% endif %}
   <form method="post" action="/settings/test-email" class="inline-form">
     <input type="email" name="to" placeholder="you@agency.com" required aria-label="Send a test email to">

@@ -64,6 +64,8 @@ class Domain(Base):
     thin_content_words: Mapped[int] = mapped_column(Integer, default=300)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    # When the schedule was last turned on or changed. Runs due before this aren't caught up.
+    schedule_set_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
 
     runs: Mapped[list["Run"]] = relationship(
         back_populates="domain", cascade="all, delete-orphan", passive_deletes=True

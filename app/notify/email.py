@@ -12,7 +12,7 @@ class EmailError(RuntimeError):
 
 def send_email(to: list[str], subject: str, html: str, text: str) -> None:
     if not settings.smtp_configured:
-        raise EmailError("SMTP is not configured. Set SMTP_HOST and SMTP_FROM in .env.")
+        raise EmailError(f"Email is not set up: {settings.smtp_problem}")
     if not to:
         raise EmailError("No recipients.")
 

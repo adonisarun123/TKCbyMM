@@ -11,6 +11,17 @@
   </div>
 </div>
 
+{% if setup %}
+<div class="flash warn setup">
+  <strong>Setup needed</strong>
+  <ul>
+  {% for item in setup %}
+    <li>{{ item.text }}{% for label, href in item.links %} <a href="{{ href }}">{{ label }}</a>{{ ',' if not loop.last }}{% endfor %}</li>
+  {% endfor %}
+  </ul>
+</div>
+{% endif %}
+
 {% if not rows %}
 <section class="card empty">
   <h2>No domains yet</h2>

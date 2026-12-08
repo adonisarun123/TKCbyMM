@@ -42,3 +42,6 @@ def _add_missing_columns() -> None:
                 "ALTER TABLE domains ADD COLUMN gsc_account_id INTEGER "
                 "REFERENCES google_accounts(id) ON DELETE SET NULL"
             ))
+    if "schedule_set_at" not in columns:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE domains ADD COLUMN schedule_set_at DATETIME"))

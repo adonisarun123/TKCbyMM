@@ -30,8 +30,11 @@ def is_running(domain_id: int) -> bool:
     return domain_id in _active
 
 
-def start_run(domain_id: int, trigger: str, send_report: bool) -> tuple[int, bool]:
-    """Queue a run. Returns (run_id, created); a domain only ever has one run in flight."""
+def start_run(domain_id: int, trigger: str, send_report: bool, note: str = "") -> tuple[int, bool]:
+    """Queue a run. Returns (run_id, created); a domain only ever has one run in flight.
+
+    `note` is written as the first line of the run log.
+    """
     with _lock:
         if domain_id in _active:
             return _active[domain_id], False
@@ -41,7 +44,7 @@ def start_run(domain_id: int, trigger: str, send_report: bool) -> tuple[int, boo
             session.commit()
             run_id = run.id
         _active[domain_id] = run_id
-    _executor.submit(_execute, domain_id, run_id, send_report)
+    _executor.submit(_execute, domain_id, run_id, send_report, note)
     return run_id, True
 
 
@@ -55,7 +58,7 @@ def recover_interrupted_runs() -> None:
         session.commit()
 
 
-def _execute(domain_id: int, run_id: int, send_report: bool) -> None:
+def _execute(domain_id: int, run_id: int, send_report: bool, note: str = "") -> None:
     try:
         with SessionLocal() as session:
             run = session.get(Run, run_id)
@@ -69,6 +72,8 @@ def _execute(domain_id: int, run_id: int, send_report: bool) -> None:
             run.status = "running"
             run.started_at = utcnow()
             session.commit()
+            if note:
+                log(note)
             try:
                 _pipeline(session, run, domain, log)
                 run.status = "done"
@@ -209,8 +214,7 @@ def _pipeline(session, run: Run, domain, log) -> None:
 
 
 def _should_email(domain, run: Run, send_report: bool) -> bool:
-    if not domain.email_list:
-        return False
+    """Whether this run's report is meant to go out. Missing recipients are reported by _maybe_email."""
     if run.trigger == "manual":
         return send_report
     if domain.email_mode == "never":
@@ -223,8 +227,11 @@ def _should_email(domain, run: Run, send_report: bool) -> bool:
 def _maybe_email(session, run: Run, domain, send_report: bool, log) -> None:
     if not _should_email(domain, run, send_report):
         return
+    if not domain.email_list:
+        log("Email skipped: this domain has no alert emails (add them under Edit)")
+        return
     if not settings.smtp_configured:
-        log("Email skipped: SMTP is not configured (see Settings)")
+        log(f"Email skipped: {settings.smtp_problem} (see Settings)")
         return
     subject, html, text = render_report(session, run, domain)
     try:

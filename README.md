@@ -193,6 +193,14 @@ Run a domain again to get the correct figures.
 The scheduler runs inside the app, so automatic runs happen only while the app is running. Run **one**
 process only: a second copy would schedule every job twice.
 
+If a run falls due while the app is stopped or the computer is asleep, it isn't lost. The app checks at
+startup and every 10 minutes, and starts any scheduled run that was missed, so the report still goes out,
+just late. Only the latest missed run for each domain is made up, and a schedule you change or switch on
+starts from its next due time. The run log says when a run was a catch-up.
+
+The dashboard shows a **Setup needed** box while something would stop scheduled reports from reaching
+anyone: email not set up, a domain with no alert emails, or a site whose firewall blocks the crawler.
+
 The simplest option is a small always-on server, such as a Google Compute Engine `e2-small` VM or any VPS,
 running the Docker image:
 
