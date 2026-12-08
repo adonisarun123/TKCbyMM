@@ -1,0 +1,43 @@
+<!doctype html>
+<html>
+<body style="margin:0;padding:24px;background:#f6f7fb;font-family:Segoe UI,Helvetica,Arial,sans-serif;color:#1b2333;">
+  <div style="max-width:640px;margin:0 auto;background:#ffffff;border:1px solid #e2e6ef;border-radius:10px;padding:24px;">
+    <p style="margin:0 0 4px;color:#667085;font-size:13px;">Keyword Radar report</p>
+    <h1 style="margin:0 0 16px;font-size:22px;">{{ domain.name }}</h1>
+
+    {% if run.status == 'failed' %}
+    <p style="background:#ffe3e3;color:#c92a2a;padding:12px;border-radius:8px;">The run failed: {{ run.error }}</p>
+    {% else %}
+    <table role="presentation" style="width:100%;border-collapse:collapse;margin-bottom:20px;">
+      <tr>
+        <td style="padding:8px;background:#f1f3f8;border-radius:8px;"><div style="color:#667085;font-size:12px;">Clicks</div><div style="font-size:20px;font-weight:600;">{{ '{:,}'.format(stats.get('clicks', 0)) }}</div></td>
+        <td style="width:8px;"></td>
+        <td style="padding:8px;background:#f1f3f8;border-radius:8px;"><div style="color:#667085;font-size:12px;">Impressions</div><div style="font-size:20px;font-weight:600;">{{ '{:,}'.format(stats.get('impressions', 0)) }}</div></td>
+        <td style="width:8px;"></td>
+        <td style="padding:8px;background:#f1f3f8;border-radius:8px;"><div style="color:#667085;font-size:12px;">High-priority issues</div><div style="font-size:20px;font-weight:600;color:#c92a2a;">{{ stats.get('findings', {}).get('high', 0) }}</div></td>
+      </tr>
+    </table>
+
+    {% if groups %}
+    <h2 style="font-size:16px;margin:0 0 8px;">Findings by type</h2>
+    <table role="presentation" style="width:100%;border-collapse:collapse;margin-bottom:20px;font-size:14px;">
+      {% for label, category, n in groups %}
+      <tr><td style="padding:6px 0;border-bottom:1px solid #eef0f3;">{{ label }} <span style="color:#667085;">· {{ category }}</span></td><td style="padding:6px 0;border-bottom:1px solid #eef0f3;text-align:right;font-weight:600;">{{ n }}</td></tr>
+      {% endfor %}
+    </table>
+    {% endif %}
+
+    {% if top %}
+    <h2 style="font-size:16px;margin:0 0 8px;">Top issues</h2>
+    <ul style="padding-left:18px;margin:0 0 20px;font-size:14px;line-height:1.5;">
+      {% for f in top %}
+      <li style="margin-bottom:6px;"><strong>{{ f.title }}</strong><br><span style="color:#667085;">{{ f.detail }}</span>{% if f.url %}<br><a href="{{ f.url }}" style="color:#3b5bdb;">{{ f.url }}</a>{% endif %}</li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    {% endif %}
+
+    <p style="margin:0;"><a href="{{ link }}" style="display:inline-block;background:#3b5bdb;color:#ffffff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:600;">Open the full report</a></p>
+  </div>
+</body>
+</html>

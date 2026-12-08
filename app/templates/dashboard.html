@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Domains · Keyword Radar{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Domains</h1>
+    <p class="muted">Each client domain is crawled and checked against Search Console on its own schedule.</p>
+  </div>
+  <div class="actions">
+    <a class="btn primary" href="/domains/new">Add domain</a>
+  </div>
+</div>
+
+{% if not rows %}
+<section class="card empty">
+  <h2>No domains yet</h2>
+  <p class="muted">Add a client domain, or load the demo domain to see a complete report before connecting anything.</p>
+  <div class="actions center">
+    <a class="btn primary" href="/domains/new">Add domain</a>
+    <form method="post" action="/demo"><button class="btn" type="submit">Load demo domain</button></form>
+  </div>
+</section>
+{% else %}
+<section class="card flush" {% if busy %}data-autorefresh="5"{% endif %}>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr><th>Domain</th><th>Last run</th><th>Issues</th><th class="num">Clicks</th><th class="num">Impressions</th><th>Schedule</th><th></th></tr>
+      </thead>
+      <tbody>
+      {% for row in rows %}{% set d = row.domain %}{% set r = row.last_run %}
+        <tr>
+          <td>
+            <a class="strong" href="/domains/{{ d.id }}">{{ d.name }}</a>
+            <div class="muted small">{{ d.site_url }}</div>
+          </td>
+          <td>
+            {% if r %}<span class="status {{ r.status }}">{{ r.status }}</span>
+            <div class="muted small">{{ r.created_at|localtime }}</div>
+            {% else %}<span class="muted">Never</span>{% endif %}
+          </td>
+          <td>
+            {% if r and r.status == 'done' %}{% set f = r.stats.get('findings', {}) %}
+            <span class="sev high" title="High priority">{{ f.get('high', 0) }}</span>
+            <span class="sev medium" title="Medium priority">{{ f.get('medium', 0) }}</span>
+            <span class="sev low" title="Low priority">{{ f.get('low', 0) }}</span>
+            {% else %}<span class="muted">–</span>{% endif %}
+          </td>
+          <td class="num">{% if r and r.stats.get('impressions') %}{{ r.stats.clicks|num }}{% else %}<span class="muted">–</span>{% endif %}</td>
+          <td class="num">{% if r and r.stats.get('impressions') %}{{ r.stats.impressions|num }}{% else %}<span class="muted">–</span>{% endif %}</td>
+          <td>
+            {{ schedule_label(d) }}
+            {% if row.next_run %}<div class="muted small">Next {{ row.next_run|localtime }}</div>{% endif %}
+          </td>
+          <td class="right">
+            <form method="post" action="/domains/{{ d.id }}/run"><button class="btn small" type="submit">Run now</button></form>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Settings · Keyword Radar{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Settings</h1>
+    <p class="muted">Email and app settings come from the <code>.env</code> file next to the app. Restart the app after changing it.</p>
+  </div>
+</div>
+
+<section class="card">
+  <div class="card-head">
+    <h2>Google Search Console</h2>
+    {% if accounts %}<span class="status done">{{ accounts|length }} account{{ '' if accounts|length == 1 else 's' }}</span>
+    {% else %}<span class="status queued">not set up</span>{% endif %}
+  </div>
+  <dl class="kv">
+    <dt>Connected accounts</dt>
+    <dd>
+      {% if accounts %}
+      <ul class="plain">{% for a in accounts %}<li><code>{{ a.email }}</code> <span class="muted small">{{ a.properties|length }} properties{% if a.last_error %} · <span class="error-text">needs attention</span>{% endif %}</span></li>{% endfor %}</ul>
+      {% else %}<span class="muted">None yet.</span>{% endif %}
+    </dd>
+    <dt>Google sign-in</dt><dd>{{ 'Set up' if s.oauth_configured else 'Not set up (GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET)' }}</dd>
+  </dl>
+  <p><a class="btn small" href="/accounts">Manage Search Console accounts</a></p>
+</section>
+
+<section class="card">
+  <div class="card-head">
+    <h2>Email (SMTP)</h2>
+    {% if s.smtp_configured %}<span class="status done">configured</span>{% else %}<span class="status queued">not set up</span>{% endif %}
+  </div>
+  <dl class="kv">
+    <dt>Server</dt><dd>{% if s.smtp_host %}<code>{{ s.smtp_host }}:{{ s.smtp_port }}</code> ({{ s.smtp_security }}){% else %}<span class="muted">SMTP_HOST is not set</span>{% endif %}</dd>
+    <dt>Sender</dt><dd>{% if s.smtp_from %}<code>{{ s.smtp_from }}</code>{% else %}<span class="muted">SMTP_FROM is not set</span>{% endif %}</dd>
+    <dt>Login</dt><dd>{% if s.smtp_user %}<code>{{ s.smtp_user }}</code>, password {{ 'set' if s.smtp_password else 'not set' }}{% else %}<span class="muted">none</span>{% endif %}</dd>
+  </dl>
+  {% if test_result %}<div class="flash {{ '' if test_result[0] else 'error' }}">{{ test_result[1] }}</div>{% endif %}
+  <form method="post" action="/settings/test-email" class="inline-form">
+    <input type="email" name="to" placeholder="you@agency.com" required aria-label="Send a test email to">
+    <button class="btn" type="submit" {% if not s.smtp_configured %}disabled{% endif %}>Send test email</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>App</h2>
+  <dl class="kv">
+    <dt>Time zone for schedules</dt><dd><code>{{ tz_name }}</code></dd>
+    <dt>Link used in emails</dt><dd><code>{{ s.app_base_url }}</code></dd>
+    <dt>Sign-in</dt><dd>{{ 'Password protected (user ' ~ s.app_username ~ ')' if s.app_password else 'Open: set APP_PASSWORD before putting this on a server' }}</dd>
+    <dt>Crawler user agent</dt><dd><code>{{ s.crawler_user_agent }}</code></dd>
+  </dl>
+</section>
+{% endblock %}

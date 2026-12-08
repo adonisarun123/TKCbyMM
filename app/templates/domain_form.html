@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit' if domain_id else 'Add' }} domain · Keyword Radar{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="crumbs"><a href="/">Domains</a>{% if domain_id %} / <a href="/domains/{{ domain_id }}">{{ v.name }}</a>{% endif %}</div>
+    <h1>{{ 'Domain settings' if domain_id else 'Add a domain' }}</h1>
+  </div>
+</div>
+
+{% if errors %}
+<div class="flash error"><strong>Please fix the following:</strong><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>
+{% endif %}
+
+<form method="post" action="{{ '/domains/%d/edit' % domain_id if domain_id else '/domains' }}" class="form">
+  <section class="card">
+    <h2>Site</h2>
+    <div class="grid two">
+      <label class="field">
+        <span>Name</span>
+        <input name="name" value="{{ v.name }}" required placeholder="Client name">
+      </label>
+      <label class="field">
+        <span>Site URL</span>
+        <input name="site_url" value="{{ v.site_url }}" required placeholder="https://www.client.com/">
+      </label>
+      <label class="field">
+        <span>Search Console property</span>
+        <input name="gsc_property" value="{{ v.gsc_property }}" list="gsc-properties" placeholder="sc-domain:client.com">
+        <datalist id="gsc-properties">
+          {% for site, email in properties %}<option value="{{ site }}">{{ email }}</option>{% endfor %}
+        </datalist>
+        <small class="hint">
+          Use <code>sc-domain:client.com</code> for a Domain property or the full URL for a URL-prefix property.
+          {% if properties %}Start typing to pick from {{ properties|length }} properties in your connected accounts.{% endif %}
+        </small>
+      </label>
+      <label class="field">
+        <span>Search Console account</span>
+        <select name="gsc_account_id">
+          <option value="" {% if not v.gsc_account_id %}selected{% endif %}>Automatic: any account that can read the property</option>
+          {% for a in accounts %}
+          <option value="{{ a.id }}" {% if v.gsc_account_id == a.id %}selected{% endif %}>{{ a.name }}{% if a.name != a.email %} ({{ a.email }}){% endif %}</option>
+          {% endfor %}
+        </select>
+        <small class="hint">
+          {% if accounts %}Pick one when several accounts can read the same property.
+          {% else %}No accounts connected yet. <a href="/accounts">Connect one</a> to pull search data.{% endif %}
+        </small>
+      </label>
+      <label class="field">
+        <span>Sitemaps <em class="muted">(optional)</em></span>
+        <textarea name="sitemap_url" rows="2" placeholder="https://www.client.com/sitemap_index.xml">{{ v.sitemap_url }}</textarea>
+        <small class="hint">One per line. Sitemap indexes work, including nested ones, gzipped and plain-text sitemaps. Leave empty to use the ones in robots.txt or at /sitemap.xml.</small>
+      </label>
+      <label class="field">
+        <span>Brand terms <em class="muted">(optional)</em></span>
+        <input name="brand_terms" value="{{ v.brand_terms }}" placeholder="client name, product name">
+        <small class="hint">Comma-separated. Queries containing these are left out of the clouds and content-gap checks.</small>
+      </label>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Schedule and alerts</h2>
+    <div class="grid three">
+      <label class="field">
+        <span>Automatic runs</span>
+        <select name="schedule" id="schedule">
+          <option value="weekly" {% if v.schedule == 'weekly' %}selected{% endif %}>Weekly</option>
+          <option value="daily" {% if v.schedule == 'daily' %}selected{% endif %}>Daily</option>
+          <option value="off" {% if v.schedule == 'off' %}selected{% endif %}>Off (manual only)</option>
+        </select>
+      </label>
+      <label class="field" id="day-field">
+        <span>Day</span>
+        <select name="schedule_day">
+          {% for code, label in DAYS %}<option value="{{ code }}" {% if v.schedule_day == code %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="field" id="hour-field">
+        <span>Time</span>
+        <select name="schedule_hour">
+          {% for h in range(24) %}<option value="{{ h }}" {% if v.schedule_hour == h %}selected{% endif %}>{{ '%02d:00' % h }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="field span-2">
+        <span>Email alerts to</span>
+        <input name="alert_emails" value="{{ v.alert_emails }}" placeholder="seo-team@agency.com, account-manager@agency.com">
+        <small class="hint">Comma-separated. Leave empty for no email.</small>
+      </label>
+      <label class="field">
+        <span>Email after automatic runs</span>
+        <select name="email_mode">
+          <option value="always" {% if v.email_mode == 'always' %}selected{% endif %}>Always</option>
+          <option value="issues" {% if v.email_mode == 'issues' %}selected{% endif %}>Only with high-priority issues</option>
+          <option value="never" {% if v.email_mode == 'never' %}selected{% endif %}>Never</option>
+        </select>
+      </label>
+      <label class="check span-3">
+        <input type="checkbox" name="is_active" {% if v.is_active %}checked{% endif %}>
+        Active (uncheck to pause automatic runs)
+      </label>
+    </div>
+  </section>
+
+  <details class="card">
+    <summary><h2>Thresholds</h2></summary>
+    <div class="grid four">
+      <label class="field">
+        <span>Search Console period (days)</span>
+        <input type="number" name="lookback_days" min="7" max="90" value="{{ v.lookback_days }}">
+      </label>
+      <label class="field">
+        <span>Max pages to crawl</span>
+        <input type="number" name="max_pages" min="1" max="5000" value="{{ v.max_pages }}">
+      </label>
+      <label class="field">
+        <span>Min impressions for a finding</span>
+        <input type="number" name="min_impressions" min="1" value="{{ v.min_impressions }}">
+      </label>
+      <label class="field">
+        <span>Thin content below (words)</span>
+        <input type="number" name="thin_content_words" min="0" max="5000" value="{{ v.thin_content_words }}">
+      </label>
+    </div>
+  </details>
+
+  <div class="actions">
+    <button class="btn primary" type="submit">{{ 'Save' if domain_id else 'Add domain' }}</button>
+    <a class="btn ghost" href="{{ '/domains/%d' % domain_id if domain_id else '/' }}">Cancel</a>
+  </div>
+</form>
+
+{% if domain_id %}
+<form method="post" action="/domains/{{ domain_id }}/delete" class="danger-zone"
+      data-confirm="Delete {{ v.name }} and all of its reports? This can't be undone.">
+  <button class="btn danger" type="submit">Delete domain</button>
+</form>
+{% endif %}
+{% endblock %}

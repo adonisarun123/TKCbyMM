@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Keyword Radar{% endblock %}</title>
+  <link rel="stylesheet" href="/static/app.css?v={{ asset_version }}">
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="/" aria-label="Keyword Radar home"><span class="brand-mark" aria-hidden="true"></span><span class="brand-name">Keyword Radar</span></a>
+      <nav class="topnav">
+        <a href="/" {% if nav == 'domains' %}aria-current="page"{% endif %}>Domains</a>
+        <a href="/accounts" {% if nav == 'accounts' %}aria-current="page"{% endif %}>Search Console</a>
+        <a href="/settings" {% if nav == 'settings' %}aria-current="page"{% endif %}>Settings</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    {% if flash %}<div class="flash">{{ flash }}</div>{% endif %}
+    {% block content %}{% endblock %}
+  </main>
+  <script src="/static/app.js?v={{ asset_version }}"></script>
+</body>
+</html>
