@@ -133,13 +133,16 @@ def health(run) -> str:
 
 
 def _compact(value) -> str:
-    """1,284 / 12.9K / 4.2M for stat tiles."""
+    """Stat-tile numbers: 1,284 / 12.9K / 392K / 4.2M (exact below 10,000)."""
     value = float(value or 0)
-    for size, suffix in ((1e9, "B"), (1e6, "M"), (1e4, "K")):
-        if abs(value) >= size:
-            text = f"{value / size:.1f}".rstrip("0").rstrip(".")
-            return f"{text}{suffix}"
-    return f"{int(round(value)):,}"
+    if abs(value) < 10_000:
+        return f"{int(round(value)):,}"
+    for size, suffix in ((1e3, "K"), (1e6, "M"), (1e9, "B")):
+        scaled = value / size
+        text = f"{scaled:.1f}" if abs(scaled) < 100 else f"{scaled:.0f}"
+        # 999,960 rounds to "1000K": step up to "1M" instead.
+        if abs(float(text)) < 1000 or suffix == "B":
+            return text.removesuffix(".0") + suffix
 
 
 def _ago(value) -> str:
