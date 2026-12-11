@@ -10,8 +10,9 @@ import zlib
 from collections import Counter
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import quote_plus, unquote, urlparse
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exception_handlers import http_exception_handler
@@ -19,13 +20,14 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from markupsafe import Markup, escape
 from sqlalchemy import func, select
 
 from . import accounts, demo, pipeline, scheduler
 from .analysis.findings import CATEGORY_ORDER, KINDS, SEVERITY_ORDER
 from .config import settings
 from .db import SessionLocal, init_db
-from .models import Domain, Finding, GoogleAccount, QueryRow, Run, split_list, utcnow
+from .models import Domain, Finding, GoogleAccount, Page, QueryRow, Run, split_list, utcnow
 from .notify.email import EmailError, send_email
 from .sources import google_auth, gsc
 
@@ -181,11 +183,103 @@ def _host(url: str) -> str:
     return host[4:] if host.startswith("www.") else host
 
 
-def _initials(name: str) -> str:
-    words = [w for w in re.split(r"[^A-Za-z0-9]+", name or "") if w]
-    if not words:
-        return "?"
-    return (words[0][0] + (words[1][0] if len(words) > 1 else "")).upper()
+def _crumbs(url: str) -> str:
+    """https://www.site.com/registers/west-bengal/ -> site.com › registers › west-bengal, as a search result shows it."""
+    parts = urlparse(url or "")
+    host = parts.netloc[4:] if parts.netloc.startswith("www.") else parts.netloc
+    if not host:
+        return url or ""
+    segments = [unquote(s) for s in parts.path.split("/") if s]
+    if len(segments) > 3:
+        segments = [segments[0], "…", segments[-1]]
+    return " › ".join([host, *segments])
+
+
+def _mark_query(title: str, query: str) -> Markup:
+    """Links the search term inside a finding's title to Google's live results for it."""
+    title = title or ""
+    quoted = f'"{query}"'
+    if query and quoted in title:
+        before, _, after = title.partition(quoted)
+        link = (f'<a class="q" href="https://www.google.com/search?q={quote_plus(query)}" target="_blank" '
+                f'rel="noopener noreferrer" title="See Google\'s results for this search">{escape(query)}</a>')
+        return Markup(f"{escape(before)}“{link}”{escape(after)}")
+    return escape(title)
+
+
+def _url_key(url: str) -> str:
+    """Matches a page across http/https, www and a trailing slash."""
+    parts = urlparse(url or "")
+    host = parts.netloc.lower().removeprefix("www.")
+    return host + (parts.path.rstrip("/") or "") + (f"?{parts.query}" if parts.query else "")
+
+
+# Positions 1 to 20 (pages one and two) are drawn one by one; everything lower is summed beside them.
+RANK_SLOTS = 20
+
+
+def rank_profile(run) -> dict | None:
+    """Where a finished run's queries rank in Google, or None when it has no query data."""
+    if not run or run.status != "done":
+        return None
+    # Keyed on the finish time too: SQLite can reuse a deleted run's id.
+    profile = _rank_profile(run.id, str(run.finished_at))
+    return profile if profile["total"] else None
+
+
+@lru_cache(maxsize=32)
+def _rank_profile(run_id: int, _finished: str) -> dict:
+    with SessionLocal() as session:
+        impressions = func.sum(QueryRow.impressions)
+        rows = session.execute(
+            select(QueryRow.query, impressions, func.sum(QueryRow.clicks),
+                   func.sum(QueryRow.position * QueryRow.impressions))
+            .where(QueryRow.run_id == run_id).group_by(QueryRow.query)
+        ).all()
+    slots = [{"pos": p, "n": 0, "imps": 0, "clicks": 0} for p in range(1, RANK_SLOTS + 1)]
+    below = {"n": 0, "imps": 0, "clicks": 0}
+    positions = {}
+    for query, imps, clicks, weighted in rows:
+        if not imps:
+            continue
+        # A query shows on several pages; its position is Google's average, weighted by impressions.
+        position = weighted / imps
+        positions[query] = position
+        slot = max(1, int(position + 0.5))  # 10.4 is page one, 10.5 is page two
+        bucket = slots[slot - 1] if slot <= RANK_SLOTS else below
+        bucket["n"] += 1
+        bucket["imps"] += imps
+        bucket["clicks"] += clicks or 0
+
+    total = sum(s["n"] for s in slots) + below["n"]
+    total_imps = sum(s["imps"] for s in slots) + below["imps"]
+
+    def band(group: list[dict] | dict) -> dict:
+        group = group if isinstance(group, list) else [group]
+        n, imps = sum(s["n"] for s in group), sum(s["imps"] for s in group)
+        return {"n": n, "imps": imps, "clicks": sum(s["clicks"] for s in group),
+                "share": n / total if total else 0, "imp_share": imps / total_imps if total_imps else 0}
+
+    top = max(s["n"] for s in slots) or 1
+    for s in slots:
+        s["h"] = round(100 * s["n"] / top, 1)
+    return {
+        "total": total, "slots": slots, "positions": positions,
+        "page_one": band(slots[:10]), "page_two": band(slots[10:]), "below": band(below),
+        "striking": sum(s["n"] for s in slots[7:]),
+    }
+
+
+def _page_titles(session, run_id: int) -> dict[str, str]:
+    """Titles of the pages a run crawled, keyed by _url_key."""
+    titles: dict[str, str] = {}
+    for url, final_url, title in session.execute(
+        select(Page.url, Page.final_url, Page.title).where(Page.run_id == run_id, Page.title != "")
+    ):
+        for u in (url, final_url):
+            if u:
+                titles.setdefault(_url_key(u), title.strip())
+    return titles
 
 
 def top_bars(rows: list, unit: str, limit: int = 15) -> list[dict]:
@@ -212,14 +306,16 @@ templates.env.filters["localtime"] = _localtime
 templates.env.filters["shorturl"] = _shorturl
 templates.env.filters["num"] = lambda v: f"{int(v or 0):,}"
 templates.env.filters["pct"] = lambda v: f"{(v or 0):.1%}"
+templates.env.filters["pct0"] = lambda v: f"{(v or 0):.0%}"
 templates.env.filters["compact"] = _compact
 templates.env.filters["ago"] = _ago
 templates.env.filters["host"] = _host
 templates.env.filters["isodate"] = _isodate
-templates.env.filters["initials"] = _initials
+templates.env.filters["crumbs"] = _crumbs
+templates.env.filters["mark_query"] = _mark_query
 templates.env.globals.update(
     schedule_label=scheduler.schedule_label, cloud_words=cloud_words, top_bars=top_bars, change=change,
-    health=health, HEALTH=HEALTH, KIND_LABELS={kind: v[0] for kind, v in KINDS.items()},
+    health=health, HEALTH=HEALTH, KIND_LABELS={kind: v[0] for kind, v in KINDS.items()}, RANK_SLOTS=RANK_SLOTS,
     DAYS=scheduler.DAYS, CLOUD_TABS=CLOUD_TABS,
     # Changes whenever a static file changes, so browsers never keep a stale stylesheet.
     asset_version=int(max(p.stat().st_mtime for p in (APP_DIR / "static").iterdir())),
@@ -364,7 +460,8 @@ def dashboard(request: Request):
             last = session.scalars(
                 select(Run).where(Run.domain_id == domain.id).order_by(Run.id.desc()).limit(1)
             ).first()
-            rows.append({"domain": domain, "last_run": last, "next_run": scheduler.next_run(domain.id)})
+            rows.append({"domain": domain, "last_run": last, "next_run": scheduler.next_run(domain.id),
+                         "ranks": rank_profile(last)})
     busy = any(r["last_run"] and r["last_run"].status in ("queued", "running") for r in rows)
     return render(request, "dashboard.html", rows=rows, busy=busy, setup=_setup_issues(rows),
                   portfolio=_portfolio(rows), nav="domains")
@@ -513,7 +610,9 @@ def domain_detail(request: Request, domain_id: int):
         findings, top_queries, top_pages = [], [], []
         if run and run.status == "done":
             findings = session.scalars(select(Finding).where(Finding.run_id == run.id).order_by(Finding.id)).all()
-            top_pages = (run.stats or {}).get("top_pages", [])[:25]
+            titles = _page_titles(session, run.id)
+            top_pages = [dict(p, title=titles.get(_url_key(p.get("page", "")), ""))
+                         for p in (run.stats or {}).get("top_pages", [])[:25]]
             # Newer runs store Google's exact per-query numbers; older ones only have query x page rows.
             top_queries = (run.stats or {}).get("top_queries", [])[:25]
             impressions = func.sum(QueryRow.impressions)
@@ -526,12 +625,14 @@ def domain_detail(request: Request, domain_id: int):
                 top_queries.append({"query": query, "clicks": clicks, "impressions": imps,
                                     "ctr": clicks / imps if imps else 0, "position": pos_weight / imps if imps else 0})
 
+    ranks = rank_profile(run)
     return render(
         request, "domain_detail.html", d=domain, runs=runs, run=run, groups=_group_findings(findings),
         category_counts=Counter(f.category for f in findings), categories=CATEGORY_ORDER,
         total_findings=len(findings), top_queries=top_queries, top_pages=top_pages, next_run=scheduler.next_run(domain_id),
         running=pipeline.is_running(domain_id), account_label=account_label, nav="domains",
         current_domain=domain_id, priorities=_priorities(findings),
+        ranks=ranks, positions=ranks["positions"] if ranks else {},
     )
 
 

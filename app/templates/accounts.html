@@ -3,7 +3,7 @@
 {% block title %}Search Console accounts · Keyword Radar{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div>
+  <div class="ph-main">
     <h1>Search Console accounts</h1>
     <p class="lede">Connect every Google account or service account that can see your clients' properties. Each domain uses the account you pick for it, or any account that can read its property.</p>
   </div>
@@ -19,38 +19,39 @@
 {% if error %}<div class="alert error" role="alert">{{ icon('alert-circle') }}<div class="alert-body">{{ error }}</div></div>{% endif %}
 
 {% if accounts %}
-<div class="acct-list">
-  {% for a in accounts %}
-  <section class="card acct">
-    <span class="acct-icon">{{ icon('user' if a.kind == 'oauth' else 'key') }}</span>
-    <div style="min-width: 0">
-      <div class="acct-name">
-        {{ a.name }}
+<ul class="acct-list" aria-label="Connected accounts">
+  {% for a in accounts %}{% set n_props = a.properties|length if a.properties else 0 %}{% set n_used = usage.get(a.id, 0) %}
+  <li class="acct">
+    <div class="acct-main">
+      <p class="acct-name">
+        <span>{{ a.name }}</span>
         <span class="tag">{{ a.kind_label }}</span>
         {% if a.last_error %}<span class="status failed">{{ icon('alert-circle') }}Needs attention</span>{% else %}<span class="status done">{{ icon('check-circle') }}Connected</span>{% endif %}
+      </p>
+      <p class="acct-email">{{ a.email }}</p>
+      {% if a.last_error %}<p class="error-text small">{{ a.last_error }}</p>{% endif %}
+      <p class="acct-stats">
+        <span>{{ n_props }} propert{{ 'y' if n_props == 1 else 'ies' }}</span>
+        <span>{{ n_used }} domain{{ '' if n_used == 1 else 's' }} set to it</span>
+        <span title="{{ a.properties_checked_at|localtime }}">Last checked: {{ (a.properties_checked_at|ago) or 'never' }}</span>
+      </p>
+      <div class="acct-more">
+        {% if a.properties %}
+        <details class="disclosure">
+          <summary>{{ icon('chevron-right') }}Show properties</summary>
+          <ul class="prop-list">
+            {% for p in a.properties %}<li><code>{{ p.siteUrl }}</code><span class="subtle">{{ p.permissionLevel|replace('site', '')|lower }}</span></li>{% endfor %}
+          </ul>
+        </details>
+        {% endif %}
+        <details class="disclosure">
+          <summary>{{ icon('chevron-right') }}Rename</summary>
+          <form method="post" action="/accounts/{{ a.id }}/rename" class="inline-form">
+            <input name="name" value="{{ a.name }}" aria-label="Name for {{ a.email }}" maxlength="200" required>
+            <button class="btn sm" type="submit">Save name</button>
+          </form>
+        </details>
       </div>
-      <div class="acct-email">{{ a.email }}</div>
-      {% if a.last_error %}<p class="error-text small" style="margin-top: 6px">{{ a.last_error }}</p>{% endif %}
-      <div class="acct-stats">
-        <span>{{ icon('globe') }}{{ a.properties|length if a.properties else 0 }} propert{{ 'y' if (a.properties|length if a.properties else 0) == 1 else 'ies' }}</span>
-        <span>{{ icon('layout') }}{{ usage.get(a.id, 0) }} domain{{ '' if usage.get(a.id, 0) == 1 else 's' }} set to it</span>
-        <span title="{{ a.properties_checked_at|localtime }}">{{ icon('clock') }}Checked {{ (a.properties_checked_at|ago) or 'never' }}</span>
-      </div>
-      {% if a.properties %}
-      <details class="disclosure">
-        <summary>{{ icon('chevron-right') }}Show properties</summary>
-        <ul class="plain prop-list inner">
-          {% for p in a.properties %}<li><code>{{ p.siteUrl }}</code><span class="subtle">{{ p.permissionLevel|replace('site', '')|lower }}</span></li>{% endfor %}
-        </ul>
-      </details>
-      {% endif %}
-      <details class="disclosure">
-        <summary>{{ icon('chevron-right') }}Rename</summary>
-        <form method="post" action="/accounts/{{ a.id }}/rename" class="inline-form inner">
-          <input name="name" value="{{ a.name }}" aria-label="Name for {{ a.email }}" maxlength="200" required>
-          <button class="btn sm" type="submit">Save</button>
-        </form>
-      </details>
     </div>
     <div class="acct-actions">
       <form method="post" action="/accounts/{{ a.id }}/refresh" data-busy><button class="btn sm" type="submit">{{ icon('refresh') }}Refresh</button></form>
@@ -58,61 +59,54 @@
         <button class="btn sm danger" type="submit">{{ icon('trash') }}Remove</button>
       </form>
     </div>
-  </section>
+  </li>
   {% endfor %}
-</div>
+</ul>
 {% else %}
-<section class="card">
-  <div class="empty">
-    <div class="empty-icon">{{ icon('plug') }}</div>
-    <h2>No accounts connected</h2>
-    <p>Connect a Google account that can see your clients' properties, or upload a service account key. You can add as many as you need.</p>
-  </div>
+<section class="empty">
+  <h2>No accounts connected</h2>
+  <p>Connect a Google account that can see your clients' properties, or upload a service account key. You can add as many as you need.</p>
 </section>
 {% endif %}
 
-<div class="grid-2 section-gap">
-  <section class="card" id="connect-google">
-    <div class="card-head">
-      <div class="card-title">{{ icon('user-plus') }}<h2>Connect a Google account</h2></div>
-      {% if oauth_ready %}<span class="status done">{{ icon('check-circle') }}Ready</span>{% else %}<span class="status muted-pill">One-time setup</span>{% endif %}
+<div class="two-up">
+  <section class="block" id="connect-google" aria-labelledby="google-title">
+    <div class="block-head">
+      <h2 id="google-title">Connect a Google account</h2>
+      {% if oauth_ready %}<span class="status done">{{ icon('check-circle') }}Ready</span>{% else %}<span class="status">One-time setup</span>{% endif %}
     </div>
-    <div class="card-body">
-      {% if oauth_ready %}
-      <p class="muted">Sign in with any Google account that has client properties in Search Console. Repeat for each account. The app only asks for read-only Search Console access, and you choose the account on Google's sign-in screen.</p>
-      <form method="post" action="/accounts/google/start" style="margin-top: 16px"><button class="btn primary" type="submit">{{ icon('user-plus') }}Connect Google account</button></form>
-      {% else %}
-      <p class="muted mb-16">Do this once so the app can offer Google sign-in:</p>
-      <ol class="steps">
-        <li><span>In Google Cloud, open <strong>APIs &amp; Services</strong> and make sure the <strong>Google Search Console API</strong> is enabled.</span></li>
-        <li><span>Set up the <strong>OAuth consent screen</strong>. Choose <strong>Internal</strong> if every account is in your Google Workspace. Otherwise choose <strong>External</strong> and <strong>Publish</strong> it; while it stays in Testing, Google ends each connection after 7 days.</span></li>
-        <li><span>Go to <strong>Credentials &gt; Create credentials &gt; OAuth client ID</strong>, type <strong>Web application</strong>, and add this redirect URI: <code>{{ redirect_uri }}</code></span></li>
-        <li><span>Put the client ID and secret in <code>.env</code> as <code>GOOGLE_OAUTH_CLIENT_ID</code> and <code>GOOGLE_OAUTH_CLIENT_SECRET</code>, then restart the app.</span></li>
-      </ol>
-      {% endif %}
-    </div>
+    {% if oauth_ready %}
+    <p class="block-sub">Sign in with any Google account that has client properties in Search Console. Repeat for each account. The app only asks for read-only Search Console access, and you choose the account on Google's sign-in screen.</p>
+    <form method="post" action="/accounts/google/start"><button class="btn primary" type="submit">{{ icon('user-plus') }}Connect Google account</button></form>
+    {% else %}
+    <p class="block-sub">Do this once so the app can offer Google sign-in:</p>
+    <ol class="steps">
+      <li>In Google Cloud, open <strong>APIs &amp; Services</strong> and make sure the <strong>Google Search Console API</strong> is enabled.</li>
+      <li>Set up the <strong>OAuth consent screen</strong>. Choose <strong>Internal</strong> if every account is in your Google Workspace. Otherwise choose <strong>External</strong> and <strong>Publish</strong> it; while it stays in Testing, Google ends each connection after 7 days.</li>
+      <li>Go to <strong>Credentials &gt; Create credentials &gt; OAuth client ID</strong>, type <strong>Web application</strong>, and add this redirect URI: <code>{{ redirect_uri }}</code></li>
+      <li>Put the client ID and secret in <code>.env</code> as <code>GOOGLE_OAUTH_CLIENT_ID</code> and <code>GOOGLE_OAUTH_CLIENT_SECRET</code>, then restart the app.</li>
+    </ol>
+    {% endif %}
   </section>
 
-  <section class="card" id="add-key">
-    <div class="card-head"><div class="card-title">{{ icon('key') }}<h2>Add a service account key</h2></div></div>
-    <div class="card-body">
-      <p class="muted mb-16">After adding it, give the service account's email access to each property in Search Console: <strong>Settings &gt; Users and permissions &gt; Add user</strong>, with Restricted permission.</p>
-      <form method="post" action="/accounts/service-account" enctype="multipart/form-data" class="stack">
-        <label class="field">
-          <span class="label">Name <em>(optional)</em></span>
-          <input name="name" placeholder="For example: Agency service account" maxlength="200">
-        </label>
-        <label class="field">
-          <span class="label">JSON key file</span>
-          <span class="dropzone">
-            <input type="file" name="key_file" accept=".json,application/json" required>
-            <small class="hint">The key you downloaded from Google Cloud &gt; IAM &gt; Service accounts &gt; Keys.</small>
-          </span>
-        </label>
-        <div><button class="btn" type="submit">{{ icon('upload') }}Add service account</button></div>
-      </form>
-    </div>
+  <section class="block" id="add-key" aria-labelledby="key-title">
+    <div class="block-head"><h2 id="key-title">Add a service account key</h2></div>
+    <p class="block-sub">After adding it, give the service account's email access to each property in Search Console: <strong>Settings &gt; Users and permissions &gt; Add user</strong>, with Restricted permission.</p>
+    <form method="post" action="/accounts/service-account" enctype="multipart/form-data" class="stack">
+      <label class="field">
+        <span class="label">Name <em>(optional)</em></span>
+        <input name="name" placeholder="For example: Agency service account" maxlength="200">
+      </label>
+      <label class="field">
+        <span class="label">JSON key file</span>
+        <span class="dropzone">
+          <input type="file" name="key_file" accept=".json,application/json" required>
+          <small class="hint">The key you downloaded from Google Cloud &gt; IAM &gt; Service accounts &gt; Keys.</small>
+        </span>
+      </label>
+      <div><button class="btn" type="submit">{{ icon('upload') }}Add service account</button></div>
+    </form>
   </section>
 </div>
-<p class="subtle small section-gap">{{ icon('lock', 'sm') }} Sign-ins and keys are stored encrypted. Removing a Google account here also revokes the app's access to it.</p>
+<p class="footnote">{{ icon('lock', 'sm') }}Sign-ins and keys are stored encrypted. Removing a Google account here also revokes the app's access to it.</p>
 {% endblock %}

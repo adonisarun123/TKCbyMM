@@ -1,69 +1,61 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, sev_counts, sev_bar, sev_pill, status_pill, delta, avatar %}
+{% from "_macros.html" import icon, sev_counts, sev_bar, sev_pill, status_pill, delta, pos_mark, ruler, client_switcher, result_link, query_link %}
 {% block title %}{{ d.name }} · Keyword Radar{% endblock %}
 {% block content %}
-<nav class="crumbs" aria-label="Breadcrumb"><a href="/">Domains</a>{{ icon('chevron-right') }}<span>{{ d.name }}</span></nav>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/">Domains</a><span class="crumb-sep" aria-hidden="true">/</span>{{ client_switcher(d.id, d.name, nav_domains) }}</nav>
 
-<div class="page-head">
-  <div class="title-row">
-    {{ avatar(d.name, 'lg') }}
-    <div style="min-width: 0">
-      <h1>{{ d.name }}</h1>
-      <div class="meta">
-        <span class="meta-item">{{ icon('globe') }}<a href="{{ d.site_url }}" target="_blank" rel="noopener">{{ d.site_url|host }}</a></span>
-        <span class="meta-item" title="Search Console property">{{ icon('plug') }}
-          {% if d.gsc_property %}<span class="truncate">{{ d.gsc_property }}</span>{% else %}Search Console not connected{% endif %}</span>
-        <span class="meta-item">{{ icon('clock') }}{{ schedule_label(d) }}{% if next_run %}<span class="subtle">· next {{ next_run.strftime('%a %d %b, %H:%M') }}</span>{% endif %}</span>
-      </div>
-    </div>
+<div class="page-head domain-head">
+  <div class="ph-main">
+    <h1 class="display">{{ d.name }}</h1>
+    <dl class="meta">
+      <div><dt>Site</dt><dd><a href="{{ d.site_url }}" target="_blank" rel="noopener">{{ d.site_url|host }}</a></dd></div>
+      <div><dt>Search Console</dt><dd>{% if d.gsc_property %}<span class="truncate" title="{{ d.gsc_property }}">{{ d.gsc_property }}</span>{% else %}Not connected{% endif %}</dd></div>
+      <div><dt>Schedule</dt><dd>{{ schedule_label(d) }}{% if next_run %}, next on {{ next_run.strftime('%a %d %b at %H:%M') }}{% endif %}</dd></div>
+    </dl>
   </div>
   <div class="actions">
     <a class="btn" href="/domains/{{ d.id }}/edit">{{ icon('pencil') }}Edit</a>
-    <form method="post" action="/domains/{{ d.id }}/run" class="row" data-busy>
+    <form method="post" action="/domains/{{ d.id }}/run" class="run-form" data-busy>
       <label class="check" title="{{ 'Sends the report to ' ~ d.alert_emails if d.email_list else 'Add alert emails under Edit first' }}">
         <input type="checkbox" name="email" {% if not d.email_list %}disabled{% endif %}><span>Email report</span>
       </label>
-      <button class="btn primary" type="submit" {% if running %}disabled{% endif %}>
-        {% if running %}<span class="spinner" aria-hidden="true"></span>Running…{% else %}{{ icon('play', 'fill') }}Run now{% endif %}
+      {% set busy = running or (runs and runs[0].status in ('queued', 'running')) %}
+      <button class="btn primary" type="submit" {% if busy %}disabled{% endif %}>
+        {% if busy %}<span class="spinner" aria-hidden="true"></span>Running{% else %}{{ icon('play', 'fill') }}Run now{% endif %}
       </button>
     </form>
   </div>
 </div>
 
 {% if not run %}
-<section class="card">
-  <div class="empty">
-    <div class="empty-icon">{{ icon('chart') }}</div>
-    <h2>No reports yet</h2>
-    <p>Run the first report to pull Search Console data, crawl the site and get a prioritised list of fixes. It usually takes under a minute.</p>
-    <div class="actions">
-      <form method="post" action="/domains/{{ d.id }}/run" data-busy><button class="btn primary" type="submit">{{ icon('play', 'fill') }}Run the first report</button></form>
-    </div>
+<section class="empty">
+  <h2>No reports yet</h2>
+  <p>Run the first report to pull Search Console data, crawl the site and get a prioritised list of fixes. It usually takes under a minute.</p>
+  <div class="actions">
+    <form method="post" action="/domains/{{ d.id }}/run" data-busy><button class="btn primary" type="submit">{{ icon('play', 'fill') }}Run the first report</button></form>
   </div>
 </section>
 {% else %}
 
 <div class="report-bar">
-  <form method="get">
-    <label for="run">{{ icon('file') }}Report</label>
+  <form method="get" class="report-pick">
+    <label for="run">Report</label>
     <select id="run" name="run" data-autosubmit>
       {% for r in runs %}
-      <option value="{{ r.id }}" {% if r.id == run.id %}selected{% endif %}>{{ r.created_at|localtime }} · {{ r.trigger|capitalize }} · {{ r.status|capitalize }}</option>
+      <option value="{{ r.id }}" {% if r.id == run.id %}selected{% endif %}>{{ r.created_at|localtime }}, {{ r.trigger }}{{ ', ' ~ r.status if r.status != 'done' }}</option>
       {% endfor %}
     </select>
   </form>
-  {% if run.period_start %}<span class="period">{{ icon('calendar') }}Search data {{ run.period_start|isodate }} – {{ run.period_end|isodate }}</span>{% endif %}
+  {% if run.period_start %}<span class="period">Search data from {{ run.period_start|isodate }} to {{ run.period_end|isodate }}</span>{% endif %}
   <span class="spacer"></span>
   {{ status_pill(run.status) }}
 </div>
 
 {% if run.status in ('queued', 'running') %}
-<section class="card progress-card" id="progress" data-run="{{ run.id }}">
-  <div class="card-head">
-    <h2><span class="spinner lg" aria-hidden="true"></span>Building the report…</h2>
-    <span class="subtle small">This page updates by itself. You can leave it; the run carries on in the background.</span>
-  </div>
-  <div class="card-body"><pre class="log" id="run-log" aria-live="polite">{{ run.log }}</pre></div>
+<section class="block progress" id="progress" data-run="{{ run.id }}">
+  <div class="block-head"><h2><span class="spinner lg" aria-hidden="true"></span>Building the report</h2></div>
+  <p class="block-sub">This page updates by itself. You can leave it; the run carries on in the background.</p>
+  <pre class="log" id="run-log" aria-live="polite">{{ run.log }}</pre>
 </section>
 
 {% elif run.status == 'failed' %}
@@ -71,9 +63,9 @@
   {{ icon('x-circle') }}
   <div class="alert-body"><strong>This run failed</strong>{{ run.error }}</div>
 </div>
-<section class="card">
-  <div class="card-head"><div class="card-title">{{ icon('terminal') }}<h2>Run log</h2></div></div>
-  <div class="card-body"><pre class="log">{{ run.log }}</pre></div>
+<section class="block">
+  <div class="block-head"><h2>Run log</h2></div>
+  <pre class="log">{{ run.log }}</pre>
 </section>
 
 {% else %}
@@ -81,153 +73,133 @@
 {% set prev = st.get('previous') or {} %}
 {% set found = st.get('findings', {}) %}
 {% set sm = st.get('sitemaps') %}
-{% set vs = 'vs previous ' ~ d.lookback_days ~ ' days' %}
+{% set period = (run.period_start|isodate) ~ ' to ' ~ (run.period_end|isodate) if run.period_start else '' %}
 
 {% for w in st.get('warnings', []) %}
 <div class="alert warn">{{ icon('shield' if 'firewall' in w else 'alert') }}<div class="alert-body">{{ w }}</div></div>
 {% endfor %}
 
-<section class="kpis" aria-label="Search performance">
-  <div class="kpi">
-    <span class="kpi-label">{{ icon('pointer') }}Clicks</span>
-    <span class="kpi-value" title="{{ st.get('clicks', 0)|num }}">{{ st.get('clicks', 0)|num }}</span>
-    <span class="kpi-foot">{{ delta(change(st.get('clicks'), prev.get('clicks'))) }}<span>{{ vs }}</span></span>
+<dl class="figures" aria-label="Search performance">
+  <div class="fig">
+    <dt>Clicks</dt>
+    <dd><span class="fig-value">{{ st.get('clicks', 0)|num }}</span>{{ delta(change(st.get('clicks'), prev.get('clicks'))) }}</dd>
   </div>
-  <div class="kpi">
-    <span class="kpi-label">{{ icon('eye') }}Impressions</span>
-    <span class="kpi-value" title="{{ st.get('impressions', 0)|num }}">{{ st.get('impressions', 0)|num }}</span>
-    <span class="kpi-foot">{{ delta(change(st.get('impressions'), prev.get('impressions'))) }}<span>{{ vs }}</span></span>
+  <div class="fig">
+    <dt>Impressions</dt>
+    <dd><span class="fig-value">{{ st.get('impressions', 0)|num }}</span>{{ delta(change(st.get('impressions'), prev.get('impressions'))) }}</dd>
   </div>
-  <div class="kpi">
-    <span class="kpi-label">{{ icon('percent') }}Average CTR</span>
-    <span class="kpi-value">{{ st.get('ctr', 0)|pct }}</span>
-    <span class="kpi-foot">{{ delta(change(st.get('ctr'), prev.get('ctr'))) }}<span>{{ vs }}</span></span>
+  <div class="fig">
+    <dt>Average CTR</dt>
+    <dd><span class="fig-value">{{ st.get('ctr', 0)|pct }}</span>{{ delta(change(st.get('ctr'), prev.get('ctr'))) }}</dd>
   </div>
-  <div class="kpi">
-    <span class="kpi-label">{{ icon('target') }}Average position</span>
-    <span class="kpi-value">{{ '%.1f' % st.get('position', 0) }}</span>
-    <span class="kpi-foot">{{ delta(change(st.get('position'), prev.get('position'), True, True)) }}<span>{{ vs }}, lower is better</span></span>
+  <div class="fig">
+    <dt>Average position</dt>
+    <dd><span class="fig-value">{{ '%.1f' % st.get('position', 0) }}</span>{{ delta(change(st.get('position'), prev.get('position'), True, True), 'Lower is better') }}</dd>
   </div>
-</section>
+</dl>
 {% if 'previous' in st and run.period_start %}
-<p class="kpi-note">{{ icon('info', 'sm') }} Property totals from Search Console for {{ run.period_start|isodate }} – {{ run.period_end|isodate }}, matching its Performance report for those dates.</p>
+<p class="figures-note">Property totals from Search Console for {{ period }}, matching its Performance report. Changes compare with the previous {{ d.lookback_days }} days; for position, lower is better.</p>
 {% elif run.period_start %}
-<div class="alert warn section-gap">{{ icon('alert') }}<div class="alert-body">This report was made before a fix to how totals are calculated, so its clicks, impressions, CTR and position are too low. Run it again for the correct numbers.</div></div>
+<div class="alert warn">{{ icon('alert') }}<div class="alert-body">This report was made before a fix to how totals are calculated, so its clicks, impressions, CTR and position are too low. Run it again for the correct numbers.</div></div>
 {% endif %}
 
 <div class="tabs" role="tablist" aria-label="Report sections" data-tabs="main">
-  <button type="button" class="tab" role="tab" id="tab-overview" aria-controls="panel-overview" data-hash="overview" aria-selected="true">{{ icon('layout') }}Overview</button>
-  <button type="button" class="tab" role="tab" id="tab-findings" aria-controls="panel-findings" data-hash="findings" aria-selected="false" tabindex="-1">{{ icon('flag') }}Findings<span class="badge">{{ total_findings }}</span></button>
-  <button type="button" class="tab" role="tab" id="tab-keywords" aria-controls="panel-keywords" data-hash="keywords" aria-selected="false" tabindex="-1">{{ icon('cloud') }}Keywords</button>
-  {% if top_queries %}<button type="button" class="tab" role="tab" id="tab-queries" aria-controls="panel-queries" data-hash="queries" aria-selected="false" tabindex="-1">{{ icon('search') }}Queries</button>{% endif %}
-  {% if top_pages %}<button type="button" class="tab" role="tab" id="tab-pages" aria-controls="panel-pages" data-hash="pages" aria-selected="false" tabindex="-1">{{ icon('file') }}Pages</button>{% endif %}
-  {% if sm %}<button type="button" class="tab" role="tab" id="tab-sitemaps" aria-controls="panel-sitemaps" data-hash="sitemaps" aria-selected="false" tabindex="-1">{{ icon('network') }}Sitemaps</button>{% endif %}
-  <button type="button" class="tab" role="tab" id="tab-log" aria-controls="panel-log" data-hash="log" aria-selected="false" tabindex="-1">{{ icon('terminal') }}Run log</button>
+  <button type="button" class="tab" role="tab" id="tab-overview" aria-controls="panel-overview" data-hash="overview" aria-selected="true">Overview</button>
+  <button type="button" class="tab" role="tab" id="tab-findings" aria-controls="panel-findings" data-hash="findings" aria-selected="false" tabindex="-1">Findings<span class="badge">{{ total_findings|num }}</span></button>
+  <button type="button" class="tab" role="tab" id="tab-keywords" aria-controls="panel-keywords" data-hash="keywords" aria-selected="false" tabindex="-1">Keywords</button>
+  {% if top_queries %}<button type="button" class="tab" role="tab" id="tab-queries" aria-controls="panel-queries" data-hash="queries" aria-selected="false" tabindex="-1">Queries</button>{% endif %}
+  {% if top_pages %}<button type="button" class="tab" role="tab" id="tab-pages" aria-controls="panel-pages" data-hash="pages" aria-selected="false" tabindex="-1">Pages</button>{% endif %}
+  {% if sm %}<button type="button" class="tab" role="tab" id="tab-sitemaps" aria-controls="panel-sitemaps" data-hash="sitemaps" aria-selected="false" tabindex="-1">Sitemaps</button>{% endif %}
+  <button type="button" class="tab" role="tab" id="tab-log" aria-controls="panel-log" data-hash="log" aria-selected="false" tabindex="-1">Run log</button>
 </div>
 
 {# ---------------- Overview ---------------- #}
 <section class="tab-panel" id="panel-overview" role="tabpanel" aria-labelledby="tab-overview">
-  <div class="grid-2-1">
-    <section class="card">
-      <div class="card-head">
-        <div>
-          <div class="card-title">{{ icon('flag') }}<h2>Top priorities</h2></div>
-          <p class="card-sub">The most urgent fixes in this report, by priority and search demand.</p>
-        </div>
-        {% if total_findings %}<button type="button" class="btn sm ghost" data-goto="findings">All {{ total_findings }} findings{{ icon('arrow-right') }}</button>{% endif %}
+  {% if ranks %}{{ ruler(ranks, period) }}{% endif %}
+  <div class="overview">
+    <section class="block" aria-labelledby="fix-title">
+      <div class="block-head">
+        <h2 id="fix-title">Fix first</h2>
+        {% if total_findings %}<button type="button" class="link-btn" data-goto="findings">See all {{ total_findings|num }} findings</button>{% endif %}
       </div>
+      <p class="block-sub">The most urgent fixes in this report, ordered by priority and then by how many people search for them.</p>
       {% if priorities %}
-      <ul class="prio">
-        {% for f in priorities %}
+      <ol class="fix-list">
+        {% for f in priorities %}{% set pos = positions.get(f.query) if f.query else none %}
         <li>
-          <span class="p-sev">{{ sev_pill(f.severity) }}</span>
-          <span class="p-title">{{ f.title }}</span>
-          {% if f.detail %}<span class="p-detail">{{ f.detail }}</span>{% endif %}
-          <span class="p-meta">
-            <span class="tag">{{ f.category }}</span><span>{{ KIND_LABELS.get(f.kind, f.kind) }}</span>
-            {% if f.url %}<a href="{{ f.url }}" target="_blank" rel="noopener" title="{{ f.url }}">{{ f.url|shorturl }}{{ icon('external', 'sm') }}</a>{% endif %}
-          </span>
+          <div class="fx-main">
+            <p class="fx-title">{{ f.title|mark_query(f.query) }}</p>
+            {% if f.detail %}<p class="fx-detail">{{ f.detail }}</p>{% endif %}
+            <p class="fx-meta">{{ sev_pill(f.severity) }}<span>{{ KIND_LABELS.get(f.kind, f.kind) }}</span>{% if f.url %}{{ result_link(f.url) }}{% endif %}</p>
+          </div>
+          {% if pos %}<div class="fx-pos">{{ pos_mark(pos) }}</div>{% endif %}
         </li>
         {% endfor %}
-      </ul>
+      </ol>
       {% else %}
-      <div class="empty"><div class="empty-icon">{{ icon('check-circle') }}</div><h2>No issues found</h2><p>Nothing in this report needs fixing.</p></div>
+      <p class="empty-note">Nothing in this report needs fixing.</p>
       {% endif %}
     </section>
 
-    <div class="stack">
-      <section class="card">
-        <div class="card-head bare">
-          <div class="card-title">{{ icon('alert-circle') }}<h2>Issues</h2></div>
-          <span class="kpi-value" style="font-size: 1.4rem">{{ total_findings|num }}</span>
-        </div>
-        <div class="card-body stack" style="padding-top: 8px">
-          {{ sev_bar(found, tall=True) }}
-          {{ sev_counts(found) }}
-          {% if category_counts %}
-          {% set cmax = category_counts.values()|max %}
-          <ul class="meters" aria-label="Findings by type">
-            {% for c in categories if category_counts.get(c) %}
-            <li>
-              <button type="button" class="m-name" data-goto="findings" data-goto-cat="{{ c }}">{{ c }}</button>
-              <span class="m-val">{{ category_counts[c] }}</span>
-              <span class="m-bar"><span style="width: {{ (100 * category_counts[c] / cmax)|round(1) }}%"></span></span>
-            </li>
-            {% endfor %}
-          </ul>
-          {% endif %}
-        </div>
+    <div class="overview-side">
+      <section class="block" aria-labelledby="issues-title">
+        <div class="block-head"><h2 id="issues-title">Issues</h2><span class="block-figure">{{ total_findings|num }}</span></div>
+        {{ sev_bar(found, tall=True) }}
+        {{ sev_counts(found) }}
+        {% if category_counts %}
+        {% set cmax = category_counts.values()|max %}
+        <ul class="meters" aria-label="Findings by type">
+          {% for c in categories if category_counts.get(c) %}
+          <li>
+            <button type="button" class="m-name" data-goto="findings" data-goto-cat="{{ c }}">{{ c }}</button>
+            <span class="m-val">{{ category_counts[c]|num }}</span>
+            <span class="m-bar" aria-hidden="true"><span style="width: {{ (100 * category_counts[c] / cmax)|round(1) }}%"></span></span>
+          </li>
+          {% endfor %}
+        </ul>
+        {% endif %}
       </section>
 
-      <section class="card">
-        <div class="card-head bare"><div class="card-title">{{ icon('server') }}<h2>Crawl and coverage</h2></div></div>
-        <div class="card-body" style="padding-top: 4px">
-          <ul class="stats">
-            <li><span class="k">{{ icon('file') }}Pages read</span><span class="v">{{ st.get('pages_ok', 0)|num }} of {{ st.get('pages_crawled', 0)|num }}</span></li>
-            {% if sm %}
-            <li><span class="k">{{ icon('network') }}Sitemaps</span>
-              <span class="v">{% if sm.blocked %}<span class="error-text">Blocked</span>{% elif sm.unique_urls %}{{ sm.file_count }} file{{ '' if sm.file_count == 1 else 's' }} · {{ sm.unique_urls|num }} URLs{% else %}None readable{% endif %}</span></li>
-            {% endif %}
-            {% set share = st.get('named_query_share') or {} %}
-            {% if share.get('clicks') is not none %}
-            <li><span class="k" title="Google leaves out searches it keeps private">{{ icon('search') }}Named queries</span><span class="v">{{ share.clicks|pct }} of clicks</span></li>
-            {% endif %}
-            <li><span class="k">{{ icon('plug') }}Search Console</span><span class="v truncate" style="max-width: 60%">{{ st.get('gsc_account') or account_label }}</span></li>
-          </ul>
-        </div>
+      <section class="block" aria-labelledby="crawl-title">
+        <div class="block-head"><h2 id="crawl-title">Crawl and coverage</h2></div>
+        <dl class="kv">
+          <div><dt>Pages read</dt><dd>{{ st.get('pages_ok', 0)|num }} of {{ st.get('pages_crawled', 0)|num }}</dd></div>
+          {% if sm %}
+          <div><dt>Sitemaps</dt><dd>{% if sm.blocked %}<span class="error-text">Blocked by the site's firewall</span>{% elif sm.unique_urls %}{{ sm.file_count }} file{{ '' if sm.file_count == 1 else 's' }} listing {{ sm.unique_urls|num }} pages{% else %}None readable{% endif %}</dd></div>
+          {% endif %}
+          {% set share = st.get('named_query_share') or {} %}
+          {% if share.get('clicks') is not none %}
+          <div><dt title="Google leaves out searches it keeps private">Named queries</dt><dd>{{ share.clicks|pct }} of clicks</dd></div>
+          {% endif %}
+          <div><dt>Account</dt><dd><span class="truncate" title="{{ st.get('gsc_account') or account_label }}">{{ st.get('gsc_account') or account_label }}</span></dd></div>
+        </dl>
       </section>
     </div>
   </div>
 
   {% if top_queries or top_pages %}
-  <div class="grid-2 section-gap">
+  <div class="two-up">
     {% if top_queries %}
-    <section class="card flush">
-      <div class="card-head">
-        <div class="card-title">{{ icon('search') }}<h2>Top queries</h2></div>
-        <button type="button" class="btn sm ghost" data-goto="queries">View all{{ icon('arrow-right') }}</button>
-      </div>
+    <section class="block" aria-labelledby="tq-title">
+      <div class="block-head"><h2 id="tq-title">Top queries</h2><button type="button" class="link-btn" data-goto="queries">See all {{ top_queries|length }}</button></div>
       <div class="table-wrap">
         <table class="table compact">
-          <thead><tr><th>Query</th><th class="num">Clicks</th><th class="num">Impressions</th></tr></thead>
+          <thead><tr><th>Query</th><th class="num">Clicks</th><th class="num">Impressions</th><th class="pos-col">Position</th></tr></thead>
           <tbody>
-          {% for q in top_queries[:6] %}<tr><td class="truncate" style="max-width: 260px" title="{{ q.query }}">{{ q.query }}</td><td class="num">{{ q.clicks|num }}</td><td class="num">{{ q.impressions|num }}</td></tr>{% endfor %}
+          {% for q in top_queries[:6] %}<tr><td class="q-cell">{{ query_link(q.query) }}</td><td class="num">{{ q.clicks|num }}</td><td class="num">{{ q.impressions|num }}</td><td class="pos-col">{{ pos_mark(q.position) }}</td></tr>{% endfor %}
           </tbody>
         </table>
       </div>
     </section>
     {% endif %}
     {% if top_pages %}
-    <section class="card flush">
-      <div class="card-head">
-        <div class="card-title">{{ icon('file') }}<h2>Top pages</h2></div>
-        <button type="button" class="btn sm ghost" data-goto="pages">View all{{ icon('arrow-right') }}</button>
-      </div>
+    <section class="block" aria-labelledby="tp-title">
+      <div class="block-head"><h2 id="tp-title">Top pages</h2><button type="button" class="link-btn" data-goto="pages">See all {{ top_pages|length }}</button></div>
       <div class="table-wrap">
         <table class="table compact">
           <thead><tr><th>Page</th><th class="num">Clicks</th><th class="num">Impressions</th></tr></thead>
           <tbody>
-          {% for p in top_pages[:6] %}<tr><td class="url-cell"><a href="{{ p.page }}" target="_blank" rel="noopener" title="{{ p.page }}"><span>{{ p.page|shorturl }}</span>{{ icon('external') }}</a></td><td class="num">{{ p.clicks|num }}</td><td class="num">{{ p.impressions|num }}</td></tr>{% endfor %}
+          {% for p in top_pages[:6] %}<tr><td class="page-cell">{{ result_link(p.page, p.title) }}</td><td class="num">{{ p.clicks|num }}</td><td class="num">{{ p.impressions|num }}</td></tr>{% endfor %}
           </tbody>
         </table>
       </div>
@@ -240,25 +212,25 @@
 {# ---------------- Findings ---------------- #}
 <section class="tab-panel" id="panel-findings" role="tabpanel" aria-labelledby="tab-findings" hidden>
   {% if not groups %}
-  <section class="card"><div class="empty"><div class="empty-icon">{{ icon('check-circle') }}</div><h2>No issues found</h2><p>This run didn't turn up anything to fix.</p></div></section>
+  <p class="empty-note">This run didn't turn up anything to fix.</p>
   {% else %}
   <div class="toolbar" data-findings-filters>
     <label class="search">{{ icon('search') }}<span class="sr-only">Search findings</span>
       <input type="search" placeholder="Search findings" data-find-search autocomplete="off"></label>
-    <div class="row" role="group" aria-label="Priority">
+    <div class="chips" role="group" aria-label="Priority">
       {% for key, label in [('high', 'High'), ('medium', 'Medium'), ('low', 'Low')] if found.get(key) %}
-      <button type="button" class="chip sev {{ key }}" aria-pressed="true" data-find-sev="{{ key }}"><span class="sev-dot" aria-hidden="true"></span>{{ label }} <span class="subtle">{{ found[key] }}</span></button>
+      <button type="button" class="chip sev {{ key }}" aria-pressed="true" data-find-sev="{{ key }}"><span class="sev-dot" aria-hidden="true"></span>{{ label }} <span class="n">{{ found[key]|num }}</span></button>
       {% endfor %}
     </div>
     <div class="segmented" role="group" aria-label="Type">
       <button type="button" aria-pressed="true" data-find-cat="all">All</button>
-      {% for c in categories if category_counts.get(c) %}<button type="button" aria-pressed="false" data-find-cat="{{ c }}">{{ c }} <span class="n">{{ category_counts[c] }}</span></button>{% endfor %}
+      {% for c in categories if category_counts.get(c) %}<button type="button" aria-pressed="false" data-find-cat="{{ c }}">{{ c }} <span class="n">{{ category_counts[c]|num }}</span></button>{% endfor %}
     </div>
     <span class="spacer"></span>
     <a class="btn sm" href="/runs/{{ run.id }}/findings.csv">{{ icon('download') }}Download CSV</a>
   </div>
 
-  {% for g in groups %}
+  {% for g in groups %}{% set has_q = g['items'][0].query %}
   <details class="fgroup" data-category="{{ g.category }}" {% if loop.index <= 2 %}open{% endif %}>
     <summary>
       {{ icon('chevron-right', 'chev') }}
@@ -266,171 +238,154 @@
       <span class="tag">{{ g.category }}</span>
       <span class="fg-sevs">{{ sev_counts(g.counts) }}</span>
     </summary>
-    <div class="advice">{{ icon('lightbulb') }}<span><strong style="display: inline">What to do:</strong> {{ g.advice }}</span></div>
+    <p class="advice"><strong>What to do:</strong> {{ g.advice }}</p>
     <div class="table-wrap">
       <table class="table compact">
-        <thead><tr><th>Priority</th><th>Issue</th><th>Details</th><th>Page</th></tr></thead>
+        <thead><tr><th>Priority</th><th>Issue</th><th>Details</th>{% if has_q %}<th class="pos-col">Position</th>{% endif %}<th>Page</th></tr></thead>
         <tbody>
-        {% for f in g['items'][:100] %}
+        {% for f in g['items'][:100] %}{% set pos = positions.get(f.query) if f.query else none %}
           <tr data-sev="{{ f.severity }}" data-text="{{ (f.title ~ ' ' ~ f.detail ~ ' ' ~ f.query ~ ' ' ~ f.url)|lower }}">
             <td>{{ sev_pill(f.severity) }}</td>
-            <td class="strong">{{ f.title }}</td>
+            <td class="strong">{{ f.title|mark_query(f.query) }}</td>
             <td class="muted small">{{ f.detail }}</td>
-            <td class="url-cell">{% if f.url %}<a href="{{ f.url }}" target="_blank" rel="noopener" title="{{ f.url }}"><span>{{ f.url|shorturl }}</span>{{ icon('external') }}</a>{% endif %}</td>
+            {% if has_q %}<td class="pos-col">{% if pos %}{{ pos_mark(pos) }}{% endif %}</td>{% endif %}
+            <td class="page-cell">{% if f.url %}{{ result_link(f.url) }}{% endif %}</td>
           </tr>
         {% endfor %}
         </tbody>
       </table>
     </div>
-    {% if g['items']|length > 100 %}<div class="more">Showing 100 of {{ g['items']|length }}. Download the CSV for the full list.</div>{% endif %}
+    {% if g['items']|length > 100 %}<p class="more">Showing 100 of {{ g['items']|length|num }}. Download the CSV for the full list.</p>{% endif %}
   </details>
   {% endfor %}
-  <section class="card no-match" data-find-empty>
-    <div class="empty"><div class="empty-icon">{{ icon('search') }}</div><h2>No findings match</h2><p>Try another search, or show every priority and type.</p>
-      <div class="actions"><button type="button" class="btn sm" data-find-reset>Clear filters</button></div></div>
-  </section>
+  <div class="no-match" data-find-empty>
+    <p><strong>No findings match.</strong> Try another search, or show every priority and type.</p>
+    <button type="button" class="btn sm" data-find-reset>Clear filters</button>
+  </div>
   {% endif %}
 </section>
 
 {# ---------------- Keywords ---------------- #}
 <section class="tab-panel" id="panel-keywords" role="tabpanel" aria-labelledby="tab-keywords" hidden>
-  <section class="card">
-    <div class="card-head">
-      <div class="card-title">{{ icon('cloud') }}<h2>Keyword clouds</h2></div>
-      <div class="segmented" role="tablist" aria-label="Which cloud" data-tabs>
-        {% for key, label, _ in CLOUD_TABS %}
-        <button type="button" role="tab" id="ctab-{{ key }}" aria-controls="cloud-{{ key }}" aria-selected="{{ 'true' if loop.first else 'false' }}" {% if not loop.first %}tabindex="-1"{% endif %}>{{ label }}</button>
-        {% endfor %}
-      </div>
-    </div>
-    <div class="card-body">
-      {% for key, label, desc in CLOUD_TABS %}
-      {% set unit = 'mentions' if key == 'site' else 'impressions' %}
-      {% set rows = run.clouds.get(key, []) %}
-      <div class="tab-panel" id="cloud-{{ key }}" role="tabpanel" aria-labelledby="ctab-{{ key }}" {% if not loop.first %}hidden{% endif %}>
-        <p class="muted small mb-16">{{ desc }}</p>
-        {% if rows %}
-        <div class="cloud-wrap">
-          <div>
-            <div class="cloud{% if key == 'gap' %} gap{% endif %}" aria-label="{{ label }}: words sized by {{ unit }}">
-              {% for w in cloud_words(rows, unit) %}<span class="w t{{ w.tier }}" style="--s: {{ w.size }}" title="{{ w.term }}: {{ w.label }}">{{ w.term }}</span>{% endfor %}
-            </div>
-            <div class="cloud-legend{% if key == 'gap' %} gap{% endif %}" aria-hidden="true"><span>Fewer {{ unit }}</span><span class="ramp"></span><span>More</span></div>
-          </div>
-          <div>
-            <h3 class="mb-16">Top {{ [rows|length, 15]|min }} by {{ unit }}</h3>
-            <ol class="ranked{% if key == 'gap' %} gap{% endif %}">
-              {% for b in top_bars(rows, unit) %}
-              <li><span class="term" title="{{ b.term }}">{{ b.term }}</span><span class="val">{{ b.label }}</span><span class="bar"><span style="width: {{ b.pct }}%"></span></span></li>
-              {% endfor %}
-            </ol>
-          </div>
-        </div>
-        {% elif key == 'gap' and run.clouds.get('gap_unavailable') %}
-        <p class="empty-note">No page content could be read on this run, so search terms can't be checked against the site.</p>
-        {% elif key == 'site' %}
-        <p class="empty-note">No page text could be read on this run.</p>
-        {% elif key == 'gap' %}
-        <p class="empty-note">Every search term with impressions appears somewhere on the site.</p>
-        {% else %}
-        <p class="empty-note">Connect Search Console for this domain to see what people search.</p>
-        {% endif %}
-      </div>
+  <div class="block-head">
+    <h2>Keyword clouds</h2>
+    <div class="segmented" role="tablist" aria-label="Which cloud" data-tabs>
+      {% for key, label, _ in CLOUD_TABS %}
+      <button type="button" role="tab" id="ctab-{{ key }}" aria-controls="cloud-{{ key }}" aria-selected="{{ 'true' if loop.first else 'false' }}" {% if not loop.first %}tabindex="-1"{% endif %}>{{ label }}</button>
       {% endfor %}
     </div>
-  </section>
+  </div>
+  {% for key, label, desc in CLOUD_TABS %}
+  {% set unit = 'mentions' if key == 'site' else 'impressions' %}
+  {% set rows = run.clouds.get(key, []) %}
+  <div class="tab-panel" id="cloud-{{ key }}" role="tabpanel" aria-labelledby="ctab-{{ key }}" {% if not loop.first %}hidden{% endif %}>
+    <p class="block-sub">{{ desc }}</p>
+    {% if rows %}
+    <div class="cloud-wrap">
+      <div>
+        <div class="cloud{% if key == 'gap' %} gap{% endif %}{% if key == 'site' %} site{% endif %}" aria-label="{{ label }}: words sized by {{ unit }}">
+          {% for w in cloud_words(rows, unit) %}<span class="w t{{ w.tier }}" style="--s: {{ w.size }}" title="{{ w.term }}: {{ w.label }}">{{ w.term }}</span>{% endfor %}
+        </div>
+        <div class="cloud-legend{% if key == 'gap' %} gap{% endif %}{% if key == 'site' %} site{% endif %}" aria-hidden="true"><span>Fewer {{ unit }}</span><span class="ramp"></span><span>More</span></div>
+      </div>
+      <div>
+        <h3>Top {{ [rows|length, 15]|min }} by {{ unit }}</h3>
+        <ol class="ranked{% if key == 'gap' %} gap{% endif %}{% if key == 'site' %} site{% endif %}">
+          {% for b in top_bars(rows, unit) %}
+          <li><span class="term" title="{{ b.term }}">{{ b.term }}</span><span class="val">{{ b.label }}</span><span class="bar"><span style="width: {{ b.pct }}%"></span></span></li>
+          {% endfor %}
+        </ol>
+      </div>
+    </div>
+    {% elif key == 'gap' and run.clouds.get('gap_unavailable') %}
+    <p class="empty-note">No page content could be read on this run, so search terms can't be checked against the site.</p>
+    {% elif key == 'site' %}
+    <p class="empty-note">No page text could be read on this run.</p>
+    {% elif key == 'gap' %}
+    <p class="empty-note">Every search term with impressions appears somewhere on the site.</p>
+    {% else %}
+    <p class="empty-note">Connect Search Console for this domain to see what people search.</p>
+    {% endif %}
+  </div>
+  {% endfor %}
 </section>
 
 {# ---------------- Queries ---------------- #}
 {% if top_queries %}
 <section class="tab-panel" id="panel-queries" role="tabpanel" aria-labelledby="tab-queries" hidden>
-  <section class="card flush">
-    <div class="card-head">
-      <div>
-        <div class="card-title">{{ icon('search') }}<h2>Top queries</h2><span class="count">{{ top_queries|length }}</span></div>
-        {% set share = st.get('named_query_share') or {} %}
-        {% if share.get('clicks') is not none %}
-        <p class="card-sub">Queries Google names cover {{ share.clicks|pct }} of clicks and {{ share.impressions|pct }} of impressions. The rest are searches Google keeps private: they count in the totals and in Top pages, but not here or in the clouds.</p>
-        {% endif %}
-      </div>
-    </div>
-    {% set qmax = top_queries|map(attribute='impressions')|max %}
-    <div class="table-wrap">
-      <table class="table" data-sortable>
-        <thead><tr>
-          <th data-sort="text">Query <span class="sort-ind">{{ icon('chevron-down', 'sm') }}</span></th>
-          <th class="num" data-sort="num">Clicks <span class="sort-ind">{{ icon('chevron-down', 'sm') }}</span></th>
-          <th class="num" data-sort="num" aria-sort="descending">Impressions <span class="sort-ind">{{ icon('chevron-down', 'sm') }}</span></th>
-          <th class="num" data-sort="num">CTR <span class="sort-ind">{{ icon('chevron-down', 'sm') }}</span></th>
-          <th class="num" data-sort="num">Position <span class="sort-ind">{{ icon('chevron-down', 'sm') }}</span></th>
-        </tr></thead>
-        <tbody>
-        {% for q in top_queries %}
-          <tr>
-            <td data-v="{{ q.query }}">{{ q.query }}</td>
-            <td class="num" data-v="{{ q.clicks }}">{{ q.clicks|num }}</td>
-            <td class="num" data-v="{{ q.impressions }}"><span class="inline-bar">{{ q.impressions|num }}<span class="track" aria-hidden="true"><span class="fill" style="width: {{ (100 * q.impressions / (qmax or 1))|round(1) }}%"></span></span></span></td>
-            <td class="num" data-v="{{ q.ctr }}">{{ q.ctr|pct }}</td>
-            <td class="num" data-v="{{ q.position }}">{{ '%.1f' % q.position }}</td>
-          </tr>
-        {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </section>
+  <div class="block-head"><h2>Top queries <span class="count">{{ top_queries|length }}</span></h2></div>
+  {% set share = st.get('named_query_share') or {} %}
+  {% if share.get('clicks') is not none %}
+  <p class="block-sub">Queries Google names cover {{ share.clicks|pct }} of clicks and {{ share.impressions|pct }} of impressions. The rest are searches Google keeps private: they count in the totals and in Top pages, but not here or in the clouds.</p>
+  {% endif %}
+  {% set qmax = top_queries|map(attribute='impressions')|max %}
+  <div class="table-wrap">
+    <table class="table" data-sortable>
+      <thead><tr>
+        <th data-sort="text">Query <span class="sort-ind">{{ icon('chevron-down', 'sm') }}</span></th>
+        <th class="num" data-sort="num">Clicks <span class="sort-ind">{{ icon('chevron-down', 'sm') }}</span></th>
+        <th class="num" data-sort="num" aria-sort="descending">Impressions <span class="sort-ind">{{ icon('chevron-down', 'sm') }}</span></th>
+        <th class="num" data-sort="num">CTR <span class="sort-ind">{{ icon('chevron-down', 'sm') }}</span></th>
+        <th class="pos-col" data-sort="num" data-sort-first="ascending">Position <span class="sort-ind">{{ icon('chevron-down', 'sm') }}</span></th>
+      </tr></thead>
+      <tbody>
+      {% for q in top_queries %}
+        <tr>
+          <td class="q-cell" data-v="{{ q.query }}">{{ query_link(q.query) }}</td>
+          <td class="num" data-v="{{ q.clicks }}">{{ q.clicks|num }}</td>
+          <td class="num" data-v="{{ q.impressions }}"><span class="inline-bar">{{ q.impressions|num }}<span class="track" aria-hidden="true"><span class="fill" style="width: {{ (100 * q.impressions / (qmax or 1))|round(1) }}%"></span></span></span></td>
+          <td class="num" data-v="{{ q.ctr }}">{{ q.ctr|pct }}</td>
+          <td class="pos-col" data-v="{{ q.position }}">{{ pos_mark(q.position) }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </section>
 {% endif %}
 
 {# ---------------- Pages ---------------- #}
 {% if top_pages %}
 <section class="tab-panel" id="panel-pages" role="tabpanel" aria-labelledby="tab-pages" hidden>
-  <section class="card flush">
-    <div class="card-head">
-      <div>
-        <div class="card-title">{{ icon('file') }}<h2>Top pages</h2><span class="count">{{ top_pages|length }}</span></div>
-        <p class="card-sub">Google's per-page numbers, including searches it keeps private.</p>
-      </div>
-    </div>
-    {% set pmax = top_pages|map(attribute='impressions')|max %}
-    <div class="table-wrap">
-      <table class="table" data-sortable>
-        <thead><tr>
-          <th data-sort="text">Page <span class="sort-ind">{{ icon('chevron-down', 'sm') }}</span></th>
-          <th class="num" data-sort="num">Clicks <span class="sort-ind">{{ icon('chevron-down', 'sm') }}</span></th>
-          <th class="num" data-sort="num" aria-sort="descending">Impressions <span class="sort-ind">{{ icon('chevron-down', 'sm') }}</span></th>
-          <th class="num" data-sort="num">CTR <span class="sort-ind">{{ icon('chevron-down', 'sm') }}</span></th>
-          <th class="num" data-sort="num">Position <span class="sort-ind">{{ icon('chevron-down', 'sm') }}</span></th>
-        </tr></thead>
-        <tbody>
-        {% for p in top_pages %}
-          <tr>
-            <td class="url-cell" data-v="{{ p.page }}"><a href="{{ p.page }}" target="_blank" rel="noopener" title="{{ p.page }}"><span>{{ p.page|shorturl }}</span>{{ icon('external') }}</a></td>
-            <td class="num" data-v="{{ p.clicks }}">{{ p.clicks|num }}</td>
-            <td class="num" data-v="{{ p.impressions }}"><span class="inline-bar">{{ p.impressions|num }}<span class="track" aria-hidden="true"><span class="fill" style="width: {{ (100 * p.impressions / (pmax or 1))|round(1) }}%"></span></span></span></td>
-            <td class="num" data-v="{{ p.ctr }}">{{ p.ctr|pct }}</td>
-            <td class="num" data-v="{{ p.position }}">{{ '%.1f' % p.position }}</td>
-          </tr>
-        {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </section>
+  <div class="block-head"><h2>Top pages <span class="count">{{ top_pages|length }}</span></h2></div>
+  <p class="block-sub">Google's per-page numbers, including searches it keeps private. Titles come from this run's crawl.</p>
+  {% set pmax = top_pages|map(attribute='impressions')|max %}
+  <div class="table-wrap">
+    <table class="table" data-sortable>
+      <thead><tr>
+        <th data-sort="text">Page <span class="sort-ind">{{ icon('chevron-down', 'sm') }}</span></th>
+        <th class="num" data-sort="num">Clicks <span class="sort-ind">{{ icon('chevron-down', 'sm') }}</span></th>
+        <th class="num" data-sort="num" aria-sort="descending">Impressions <span class="sort-ind">{{ icon('chevron-down', 'sm') }}</span></th>
+        <th class="num" data-sort="num">CTR <span class="sort-ind">{{ icon('chevron-down', 'sm') }}</span></th>
+        <th class="pos-col" data-sort="num" data-sort-first="ascending">Position <span class="sort-ind">{{ icon('chevron-down', 'sm') }}</span></th>
+      </tr></thead>
+      <tbody>
+      {% for p in top_pages %}
+        <tr>
+          <td class="page-cell" data-v="{{ p.page }}">{{ result_link(p.page, p.title) }}</td>
+          <td class="num" data-v="{{ p.clicks }}">{{ p.clicks|num }}</td>
+          <td class="num" data-v="{{ p.impressions }}"><span class="inline-bar">{{ p.impressions|num }}<span class="track" aria-hidden="true"><span class="fill" style="width: {{ (100 * p.impressions / (pmax or 1))|round(1) }}%"></span></span></span></td>
+          <td class="num" data-v="{{ p.ctr }}">{{ p.ctr|pct }}</td>
+          <td class="pos-col" data-v="{{ p.position }}">{{ pos_mark(p.position) }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </section>
 {% endif %}
 
 {# ---------------- Sitemaps ---------------- #}
 {% if sm %}
 <section class="tab-panel" id="panel-sitemaps" role="tabpanel" aria-labelledby="tab-sitemaps" hidden>
-  <section class="kpis" aria-label="Sitemap summary">
-    <div class="kpi"><span class="kpi-label">{{ icon('network') }}Sitemap files</span><span class="kpi-value">{{ sm.file_count|num }}</span><span class="kpi-foot">Found via {{ sm.source }}</span></div>
-    <div class="kpi"><span class="kpi-label">{{ icon('list') }}URLs listed</span><span class="kpi-value">{{ sm.unique_urls|num }}</span><span class="kpi-foot">Unique page addresses</span></div>
-    <div class="kpi"><span class="kpi-label">{{ icon('file') }}Pages crawled</span><span class="kpi-value">{{ sm.crawled|num }}</span><span class="kpi-foot">Limit {{ d.max_pages|num }} per run</span></div>
-    <div class="kpi"><span class="kpi-label">{{ icon('shield') }}Access</span>
-      <span class="kpi-value" style="font-size: 1.2rem">{% if sm.blocked %}<span class="error-text">Blocked</span>{% else %}Open{% endif %}</span>
-      <span class="kpi-foot">{{ sm.blocked or 'The crawler could read the site' }}</span></div>
-  </section>
-  <section class="card flush section-gap">
-    <div class="card-head"><div class="card-title">{{ icon('network') }}<h2>Sitemap files</h2></div></div>
+  <dl class="figures" aria-label="Sitemap summary">
+    <div class="fig"><dt>Sitemap files</dt><dd><span class="fig-value">{{ sm.file_count|num }}</span><span class="fig-note">found via {{ sm.source }}</span></dd></div>
+    <div class="fig"><dt>Pages listed</dt><dd><span class="fig-value">{{ sm.unique_urls|num }}</span><span class="fig-note">unique addresses</span></dd></div>
+    <div class="fig"><dt>Pages crawled</dt><dd><span class="fig-value">{{ sm.crawled|num }}</span><span class="fig-note">limit {{ d.max_pages|num }} per run</span></dd></div>
+    <div class="fig"><dt>Access</dt><dd>{% if sm.blocked %}<span class="fig-value error-text">Blocked</span><span class="fig-note">{{ sm.blocked }}</span>{% else %}<span class="fig-value">Open</span><span class="fig-note">The crawler could read the site</span>{% endif %}</dd></div>
+  </dl>
+  <section class="block" aria-labelledby="sm-title">
+    <div class="block-head"><h2 id="sm-title">Sitemap files</h2></div>
     {% if sm.files %}
     <div class="table-wrap">
       <table class="table compact">
@@ -438,16 +393,16 @@
         <tbody>
         {% for f in sm.files %}
           <tr>
-            <td class="url-cell" style="padding-left: {{ 16 + 20 * f.depth }}px">{% if f.depth %}<span class="subtle" aria-hidden="true">↳ </span>{% endif %}<a href="{{ f.url }}" target="_blank" rel="noopener" title="{{ f.url }}"><span>{{ f.url|shorturl }}</span>{{ icon('external') }}</a></td>
+            <td class="page-cell" style="padding-left: {{ 12 + 20 * f.depth }}px">{% if f.depth %}<span class="subtle" aria-hidden="true">↳ </span>{% endif %}{{ result_link(f.url) }}</td>
             <td>{{ {'index': 'Sitemap index', 'urlset': 'Sitemap', 'text': 'Text sitemap'}.get(f.kind, '–') }}</td>
             <td class="num">{% if f.kind == 'index' %}{{ f.count }} sitemap{{ '' if f.count == 1 else 's' }}{% elif not f.error %}{{ f.count|num }} pages{% else %}–{% endif %}</td>
-            <td>{% if f.error %}<span class="status failed">{{ icon('x-circle') }}Error</span> <span class="muted small">{{ f.error }}</span>{% else %}<span class="status done">{{ icon('check-circle') }}OK</span>{% endif %}</td>
+            <td>{% if f.error %}<span class="status failed">{{ icon('x-circle') }}Error</span> <span class="muted small">{{ f.error }}</span>{% else %}<span class="status done">{{ icon('check-circle') }}Read</span>{% endif %}</td>
           </tr>
         {% endfor %}
         </tbody>
       </table>
     </div>
-    {% if sm.file_count > sm.files|length %}<div class="card-foot">Showing the first {{ sm.files|length }} of {{ sm.file_count }} sitemap files.</div>{% endif %}
+    {% if sm.file_count > sm.files|length %}<p class="more">Showing the first {{ sm.files|length }} of {{ sm.file_count }} sitemap files.</p>{% endif %}
     {% else %}
     <p class="empty-note">No readable sitemap, so pages were found by following links from the home page.</p>
     {% endif %}
@@ -457,16 +412,13 @@
 
 {# ---------------- Run log ---------------- #}
 <section class="tab-panel" id="panel-log" role="tabpanel" aria-labelledby="tab-log" hidden>
-  <section class="card">
-    <div class="card-head">
-      <div class="card-title">{{ icon('terminal') }}<h2>Run log</h2></div>
-      <span class="subtle small">
-        {{ run.trigger|capitalize }} run · started {{ run.started_at|localtime }}
-        {% if run.finished_at and run.started_at %} · took {{ ((run.finished_at - run.started_at).total_seconds())|round|int }}s{% endif %}
-      </span>
-    </div>
-    <div class="card-body"><pre class="log">{{ run.log }}</pre></div>
-  </section>
+  <div class="block-head">
+    <h2>Run log</h2>
+    <span class="subtle small">
+      {{ run.trigger|capitalize }} run, started {{ run.started_at|localtime }}{% if run.finished_at and run.started_at %}, took {{ ((run.finished_at - run.started_at).total_seconds())|round|int }} seconds{% endif %}
+    </span>
+  </div>
+  <pre class="log">{{ run.log }}</pre>
 </section>
 {% endif %}
 {% endif %}

@@ -3,72 +3,74 @@
 {% block title %}Settings · Keyword Radar{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div>
+  <div class="ph-main">
     <h1>Settings</h1>
     <p class="lede">Email and app settings come from the <code>.env</code> file next to the app. Restart the app after changing it.</p>
   </div>
 </div>
 
-<div class="stack">
-  <section class="card">
-    <div class="card-head">
-      <div class="card-title">{{ icon('mail') }}<h2>Email (SMTP)</h2></div>
-      {% if s.smtp_configured %}<span class="status done">{{ icon('check-circle') }}Configured</span>
-      {% else %}<span class="status failed">{{ icon('alert-circle') }}Not set up</span>{% endif %}
-    </div>
-    <div class="card-body">
-      {% if s.smtp_problem %}
-      <div class="alert warn">{{ icon('alert') }}<div class="alert-body">{{ s.smtp_problem }} Fill in the <code>SMTP_*</code> lines in <code>.env</code> and restart the app.</div></div>
-      {% endif %}
-      <dl class="kv">
-        <dt>{{ icon('server') }}Server</dt><dd>{% if s.smtp_host %}<code>{{ s.smtp_host }}:{{ s.smtp_port }}</code> <span class="subtle">{{ s.smtp_security }}</span>{% else %}<span class="subtle">SMTP_HOST is not set</span>{% endif %}</dd>
-        <dt>{{ icon('mail') }}Sender</dt><dd>{% if s.smtp_from %}<code>{{ s.smtp_from }}</code>{% else %}<span class="subtle">SMTP_FROM is not set</span>{% endif %}</dd>
-        <dt>{{ icon('key') }}Login</dt><dd>{% if s.smtp_user %}<code>{{ s.smtp_user }}</code> <span class="subtle">· password {{ 'set' if s.smtp_password else 'not set' }}</span>{% else %}<span class="subtle">None</span>{% endif %}</dd>
-        <dt>{{ icon('check') }}Send a test</dt>
-        <dd>
-          <form method="post" action="/settings/test-email" class="inline-form" data-busy>
-            <input type="email" name="to" placeholder="you@agency.com" required aria-label="Send a test email to" autocomplete="email">
-            <button class="btn" type="submit" {% if not s.smtp_configured %}disabled{% endif %}>{{ icon('mail') }}Send test email</button>
-          </form>
-        </dd>
-      </dl>
-      {% if test_result %}
-      <div class="alert {{ 'ok' if test_result[0] else 'error' }}" style="margin: 14px 0 0">{{ icon('check-circle' if test_result[0] else 'x-circle') }}<div class="alert-body">{{ test_result[1] }}</div></div>
-      {% endif %}
-    </div>
-  </section>
+<section class="settings-section" aria-labelledby="smtp-title">
+  <div class="fs-head">
+    <h2 id="smtp-title">Email</h2>
+    {% if s.smtp_configured %}<span class="status done">{{ icon('check-circle') }}Set up</span>
+    {% else %}<span class="status failed">{{ icon('alert-circle') }}Not set up</span>{% endif %}
+    <p>Reports and alerts go out through this mail server (SMTP).</p>
+  </div>
+  <div>
+    {% if s.smtp_problem %}
+    <div class="alert warn">{{ icon('alert') }}<div class="alert-body">{{ s.smtp_problem }} Fill in the <code>SMTP_*</code> lines in <code>.env</code> and restart the app.</div></div>
+    {% endif %}
+    <dl class="kv">
+      <div><dt>Server</dt><dd>{% if s.smtp_host %}<code>{{ s.smtp_host }}:{{ s.smtp_port }}</code> <span class="subtle">({{ s.smtp_security }})</span>{% else %}<span class="subtle">SMTP_HOST is not set</span>{% endif %}</dd></div>
+      <div><dt>Sender</dt><dd>{% if s.smtp_from %}<code>{{ s.smtp_from }}</code>{% else %}<span class="subtle">SMTP_FROM is not set</span>{% endif %}</dd></div>
+      <div><dt>Login</dt><dd>{% if s.smtp_user %}<code>{{ s.smtp_user }}</code> <span class="subtle">(password {{ 'set' if s.smtp_password else 'not set' }})</span>{% else %}<span class="subtle">None</span>{% endif %}</dd></div>
+    </dl>
+    <form method="post" action="/settings/test-email" class="inline-form test-form" data-busy>
+      <label class="sr-only" for="test-to">Send a test email to</label>
+      <input id="test-to" type="email" name="to" placeholder="you@agency.com" required autocomplete="email">
+      <button class="btn" type="submit" {% if not s.smtp_configured %}disabled{% endif %}>{{ icon('mail') }}Send test email</button>
+    </form>
+    {% if test_result %}
+    <div class="alert {{ 'ok' if test_result[0] else 'error' }}">{{ icon('check-circle' if test_result[0] else 'x-circle') }}<div class="alert-body">{{ test_result[1] }}</div></div>
+    {% endif %}
+  </div>
+</section>
 
-  <section class="card">
-    <div class="card-head">
-      <div class="card-title">{{ icon('plug') }}<h2>Google Search Console</h2></div>
-      {% if accounts %}<span class="status done">{{ icon('check-circle') }}{{ accounts|length }} account{{ '' if accounts|length == 1 else 's' }}</span>
-      {% else %}<span class="status failed">{{ icon('alert-circle') }}Not set up</span>{% endif %}
-    </div>
-    <div class="card-body">
-      <dl class="kv">
-        <dt>{{ icon('user') }}Connected accounts</dt>
+<section class="settings-section" aria-labelledby="gsc-title">
+  <div class="fs-head">
+    <h2 id="gsc-title">Google Search Console</h2>
+    {% if accounts %}<span class="status done">{{ icon('check-circle') }}{{ accounts|length }} account{{ '' if accounts|length == 1 else 's' }}</span>
+    {% else %}<span class="status failed">{{ icon('alert-circle') }}Not set up</span>{% endif %}
+    <p>Where search data comes from.</p>
+  </div>
+  <div>
+    <dl class="kv">
+      <div><dt>Connected accounts</dt>
         <dd>
           {% if accounts %}
-          <ul class="plain">{% for a in accounts %}<li><code>{{ a.email }}</code> <span class="subtle small">{{ a.properties|length if a.properties else 0 }} properties{% if a.last_error %} · <span class="error-text">needs attention</span>{% endif %}</span></li>{% endfor %}</ul>
+          <ul class="plain">{% for a in accounts %}<li><code>{{ a.email }}</code> <span class="subtle small">{{ a.properties|length if a.properties else 0 }} properties{% if a.last_error %}, <span class="error-text">needs attention</span>{% endif %}</span></li>{% endfor %}</ul>
           {% else %}<span class="subtle">None yet.</span>{% endif %}
         </dd>
-        <dt>{{ icon('user-plus') }}Google sign-in</dt><dd>{{ 'Set up' if s.oauth_configured else 'Not set up: add GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET' }}</dd>
-      </dl>
-      <a class="btn sm" href="/accounts" style="margin-top: 14px">Manage accounts{{ icon('arrow-right') }}</a>
-    </div>
-  </section>
+      </div>
+      <div><dt>Google sign-in</dt><dd>{{ 'Set up' if s.oauth_configured else 'Not set up: add GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET' }}</dd></div>
+    </dl>
+    <a class="btn sm" href="/accounts">Manage accounts</a>
+  </div>
+</section>
 
-  <section class="card">
-    <div class="card-head"><div class="card-title">{{ icon('sliders') }}<h2>App</h2></div></div>
-    <div class="card-body">
-      <dl class="kv">
-        <dt>{{ icon('clock') }}Time zone for schedules</dt><dd><code>{{ tz_name }}</code></dd>
-        <dt>{{ icon('link') }}Link used in emails</dt><dd><code>{{ s.app_base_url }}</code></dd>
-        <dt>{{ icon('lock') }}Sign-in</dt><dd>{% if s.app_password %}Password protected <span class="subtle">· user {{ s.app_username }}</span>{% else %}<span class="error-text">Open:</span> set <code>APP_PASSWORD</code> before putting this on a server{% endif %}</dd>
-        <dt>{{ icon('globe') }}Crawler user agent</dt><dd><code>{{ s.crawler_user_agent }}</code></dd>
-        <dt>{{ icon('shield') }}Firewall allowlist header</dt><dd>{% if s.crawler_header %}<code>{{ s.crawler_header.split(':', 1)[0] }}</code> <span class="subtle">· value hidden</span>{% else %}<span class="subtle">Not set (CRAWLER_HEADER)</span>{% endif %}</dd>
-      </dl>
-    </div>
-  </section>
-</div>
+<section class="settings-section" aria-labelledby="app-title">
+  <div class="fs-head">
+    <h2 id="app-title">App</h2>
+    <p>How the app runs, signs people in and identifies its crawler.</p>
+  </div>
+  <div>
+    <dl class="kv">
+      <div><dt>Time zone for schedules</dt><dd><code>{{ tz_name }}</code></dd></div>
+      <div><dt>Link used in emails</dt><dd><code>{{ s.app_base_url }}</code></dd></div>
+      <div><dt>Sign-in</dt><dd>{% if s.app_password %}Password protected <span class="subtle">(user {{ s.app_username }})</span>{% else %}<span class="error-text">Open:</span> set <code>APP_PASSWORD</code> before putting this on a server{% endif %}</dd></div>
+      <div><dt>Crawler user agent</dt><dd><code>{{ s.crawler_user_agent }}</code></dd></div>
+      <div><dt>Firewall allowlist header</dt><dd>{% if s.crawler_header %}<code>{{ s.crawler_header.split(':', 1)[0] }}</code> <span class="subtle">(value hidden)</span>{% else %}<span class="subtle">Not set (CRAWLER_HEADER)</span>{% endif %}</dd></div>
+    </dl>
+  </div>
+</section>
 {% endblock %}

@@ -3,11 +3,11 @@
 {% block title %}{{ 'Edit' if domain_id else 'Add' }} domain · Keyword Radar{% endblock %}
 {% block content %}
 <nav class="crumbs" aria-label="Breadcrumb">
-  <a href="/">Domains</a>{{ icon('chevron-right') }}
-  {% if domain_id %}<a href="/domains/{{ domain_id }}">{{ v.name }}</a>{{ icon('chevron-right') }}<span>Settings</span>{% else %}<span>Add domain</span>{% endif %}
+  <a href="/">Domains</a><span class="crumb-sep" aria-hidden="true">/</span>
+  {% if domain_id %}<a href="/domains/{{ domain_id }}">{{ v.name }}</a><span class="crumb-sep" aria-hidden="true">/</span><span aria-current="page">Settings</span>{% else %}<span aria-current="page">Add domain</span>{% endif %}
 </nav>
 <div class="page-head">
-  <div>
+  <div class="ph-main">
     <h1>{{ 'Domain settings' if domain_id else 'Add a domain' }}</h1>
     <p class="lede">{{ 'Change how this domain is checked, scheduled and reported.' if domain_id else 'Connect a client site to Search Console data, scheduled crawls and email reports.' }}</p>
   </div>
@@ -159,16 +159,14 @@
 </form>
 
 {% if domain_id %}
-<section class="card danger-card">
-  <div class="card-body">
-    <div>
-      <h2>Delete this domain</h2>
-      <p class="muted small" style="margin-top: 4px">Removes {{ v.name }} and every report made for it. This can't be undone.</p>
-    </div>
-    <form method="post" action="/domains/{{ domain_id }}/delete" data-confirm="Delete {{ v.name }} and all of its reports? This can't be undone.">
-      <button class="btn danger" type="submit">{{ icon('trash') }}Delete domain</button>
-    </form>
+<section class="danger-zone" aria-labelledby="delete-title">
+  <div>
+    <h2 id="delete-title">Delete this domain</h2>
+    <p>Removes {{ v.name }} and every report made for it. This can't be undone.</p>
   </div>
+  <form method="post" action="/domains/{{ domain_id }}/delete" data-confirm="Delete {{ v.name }} and all of its reports? This can't be undone.">
+    <button class="btn danger" type="submit">{{ icon('trash') }}Delete domain</button>
+  </form>
 </section>
 {% endif %}
 {% endblock %}

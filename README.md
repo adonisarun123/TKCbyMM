@@ -6,6 +6,10 @@ Runs happen on a schedule per domain, or on demand with **Run now**.
 
 What each report contains:
 
+- **Where its queries rank**: how many queries sit at each position from 1 to 20, the line where page
+  one ends, the striking-distance range (positions 8 to 20), and how many rank lower. The same scale
+  marks each query's position in the tables, and the domains list shows each client's share on page one.
+  Search terms link to Google's live results for them.
 - **Keyword clouds**
   - *What people search*: query terms by impressions, with brand terms left out.
   - *What the site says*: the phrases the pages actually use.

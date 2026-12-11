@@ -3,44 +3,73 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-  // ---- Theme: follows the system until the toggle stores a choice --------------------------
+  // ---- Theme: follows the system until the button stores a choice --------------------------
   const html = document.documentElement;
   const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
   const theme = () => html.dataset.theme || (darkQuery.matches ? "dark" : "light");
-  const themeLabel = $("[data-theme-label]");
+  const themeButton = $("[data-theme-toggle]");
   const syncThemeLabel = () => {
-    if (themeLabel) themeLabel.textContent = theme() === "dark" ? "Light mode" : "Dark mode";
+    if (!themeButton) return;
+    const label = theme() === "dark" ? "Use light theme" : "Use dark theme";
+    themeButton.setAttribute("aria-label", label);
+    themeButton.title = label;
   };
   syncThemeLabel();
   darkQuery.addEventListener?.("change", syncThemeLabel);
-  $("[data-theme-toggle]")?.addEventListener("click", () => {
+  themeButton?.addEventListener("click", () => {
     const next = theme() === "dark" ? "light" : "dark";
     html.dataset.theme = next;
     try { localStorage.setItem("kr-theme", next); } catch (err) { /* private mode */ }
     syncThemeLabel();
   });
 
-  // ---- Mobile navigation drawer --------------------------------------------------------------
-  const sidebar = $("#sidebar");
-  const scrim = $(".scrim");
-  const opener = $("[data-nav-open]");
-  const setNav = (open) => {
-    if (!sidebar) return;
-    sidebar.classList.toggle("open", open);
-    if (scrim) {
-      scrim.hidden = !open;
-      requestAnimationFrame(() => scrim.classList.toggle("show", open));
-    }
-    opener?.setAttribute("aria-expanded", String(open));
-    document.body.style.overflow = open ? "hidden" : "";
-    if (open) $(".sidebar-close", sidebar)?.focus();
-    else opener?.focus();
-  };
-  opener?.addEventListener("click", () => setNav(true));
-  $$("[data-nav-close]").forEach((el) => el.addEventListener("click", () => setNav(false)));
-  document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && sidebar?.classList.contains("open")) setNav(false);
+  // ---- Menus (the client switcher): close on Escape or a click elsewhere ------------------------
+  const menus = $$("[data-menu]");
+  document.addEventListener("click", (event) => {
+    menus.forEach((menu) => { if (menu.open && !menu.contains(event.target)) menu.open = false; });
   });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    menus.forEach((menu) => {
+      if (!menu.open) return;
+      menu.open = false;
+      $("summary", menu)?.focus();
+    });
+  });
+
+  // ---- Tooltips for chart marks: "Title|line|line" in data-tip ----------------------------------
+  const tip = $(".tip");
+  let tipFor = null;
+  const hideTip = () => {
+    if (!tip || !tipFor) return;
+    tip.hidden = true;
+    tipFor.classList.remove("is-tip");
+    tipFor = null;
+  };
+  const showTip = (el) => {
+    if (!tip) return;
+    if (tipFor && tipFor !== el) tipFor.classList.remove("is-tip");
+    tipFor = el;
+    el.classList.add("is-tip");
+    const [title, ...lines] = el.dataset.tip.split("|");
+    tip.replaceChildren();
+    const strong = document.createElement("strong");
+    strong.textContent = title;
+    tip.append(strong, ...lines.flatMap((line, i) => (i ? [document.createElement("br"), line] : [line])));
+    tip.hidden = false;
+    const box = el.getBoundingClientRect();
+    const plot = el.closest(".ruler")?.getBoundingClientRect() || box;
+    const { width, height } = tip.getBoundingClientRect();
+    const left = Math.min(Math.max(8, box.left + box.width / 2 - width / 2), window.innerWidth - width - 8);
+    const top = Math.max(8, Math.min(box.top, plot.top + 20) - height - 10);
+    tip.style.left = `${left}px`;
+    tip.style.top = `${top}px`;
+  };
+  document.addEventListener("pointerover", (event) => {
+    const el = event.target.closest?.("[data-tip]");
+    if (el) showTip(el); else hideTip();
+  });
+  document.addEventListener("scroll", hideTip, { passive: true });
 
   // ---- Dismissible alerts ----------------------------------------------------------------------
   document.addEventListener("click", (event) => {
@@ -157,8 +186,10 @@
       th.tabIndex = 0;
       const sort = () => {
         const current = th.getAttribute("aria-sort");
+        // First click: A to Z for text, biggest first for numbers, unless the column says otherwise
+        // (position: best, so lowest, first).
         const dir = current ? (current === "ascending" ? "descending" : "ascending")
-          : (th.dataset.sort === "text" ? "ascending" : "descending");
+          : (th.dataset.sortFirst || (th.dataset.sort === "text" ? "ascending" : "descending"));
         heads.forEach((h) => h.removeAttribute("aria-sort"));
         th.setAttribute("aria-sort", dir);
         const col = th.cellIndex;

@@ -6,7 +6,7 @@
 
 {% set SEV = [('high', 'High', 'alert'), ('medium', 'Medium', 'alert-circle'), ('low', 'Low', 'info')] %}
 
-{# Severity counts as labelled chips: color is never the only cue. #}
+{# Severity counts as labelled figures: color is never the only cue. #}
 {% macro sev_counts(f, words=True) -%}
 <span class="sev-counts">
   {%- for key, label, _ in SEV %}
@@ -48,10 +48,100 @@
 {%- endif %}
 {%- endmacro %}
 
-{% macro avatar(name, size="") -%}
-<span class="avatar{% if size %} {{ size }}{% endif %}" aria-hidden="true">{{ name|initials }}</span>
-{%- endmacro %}
-
 {% macro health_dot(h) -%}
 <span class="health-dot {{ h }}" title="{{ HEALTH[h] }}" aria-hidden="true"></span><span class="sr-only">{{ HEALTH[h] }}</span>
+{%- endmacro %}
+
+{# Which band a position falls in: page one, page two, or below 20. #}
+{% macro band_of(pos) -%}{{ 'one' if pos < 10.5 else 'two' if pos < 20.5 else 'below' }}{%- endmacro %}
+
+{# A position on a small 1-to-20 track, with the page-one line after 10. Past 20 sits at the far end. #}
+{% macro pos_mark(pos) -%}
+{%- set x = ((([pos, 21]|min) - 1) / 20 * 100)|round(1) %}
+<span class="pos" title="Average position {{ '%.1f' % pos }}{{ ', page one' if pos < 10.5 else ', page two' if pos < 20.5 else ', below page two' }}">
+  <span class="pos-num">{{ '%.1f' % pos }}</span>
+  <span class="pos-track" aria-hidden="true"><span class="pos-dot {{ band_of(pos) }}" style="--x: {{ x }}%"></span></span>
+</span>
+{%- endmacro %}
+
+{# The share of a domain's queries on page one, page two and below, for the domains list. #}
+{% macro rank_mix(rp) -%}
+<span class="mix" role="img" aria-label="{{ rp.page_one.share|pct0 }} of {{ rp.total|num }} queries rank on page one, {{ rp.page_two.share|pct0 }} on page two and {{ rp.below.share|pct0 }} lower">
+  <span class="mix-bar" aria-hidden="true">
+    {%- for key in ('one', 'two', 'below') %}{% set b = rp['page_' ~ key] if key != 'below' else rp.below %}{% if b.n %}<span class="{{ key }}" style="flex-grow: {{ b.n }}"></span>{% endif %}{% endfor -%}
+  </span>
+  <span class="mix-label" aria-hidden="true"><strong>{{ rp.page_one.share|pct0 }}</strong> on page one</span>
+</span>
+{%- endmacro %}
+
+{# Where a run's queries rank: one bar per position from 1 to 20, the line where page one ends,
+   the striking-distance range the findings use (8 to 20), and everything lower summed at the side. #}
+{% macro ruler(rp, period="") -%}
+{%- set one, two, below = rp.page_one, rp.page_two, rp.below %}
+<section class="rank" aria-labelledby="rank-title">
+  <div class="rank-head">
+    <h2 id="rank-title">Where its {{ rp.total|num }} queries rank</h2>
+    <p>Each query's average position in Google{{ ', ' ~ period if period }}. Bars count queries at each position.</p>
+  </div>
+  <div class="rank-body">
+    <div class="ruler" role="img" aria-label="{{ one.n|num }} queries rank on page one, {{ two.n|num }} on page two and {{ below.n|num }} below position 20. {{ rp.striking|num }} are in striking distance, positions 8 to 20.">
+      <div class="ruler-region one" aria-hidden="true"><span class="r-name">Page one</span><span class="r-figs"><strong>{{ one.n|num }}</strong> {{ 'query' if one.n == 1 else 'queries' }}, {{ one.imp_share|pct0 }} of impressions</span></div>
+      <div class="ruler-region two" aria-hidden="true"><span class="r-name">Page two</span><span class="r-figs"><strong>{{ two.n|num }}</strong> {{ 'query' if two.n == 1 else 'queries' }}, {{ two.imp_share|pct0 }} of impressions</span></div>
+      <div class="ruler-zone" aria-hidden="true"></div>
+      {%- for s in rp.slots %}
+      <span class="bar {{ 'one' if s.pos <= 10 else 'two' }}{% if not s.n %} empty{% endif %}" style="grid-column: {{ s.pos }}; --h: {{ s.h }}%; --i: {{ loop.index0 }}" data-tip="Position {{ s.pos }}|{{ s.n|num }} {{ 'query' if s.n == 1 else 'queries' }}|{{ s.imps|num }} impressions, {{ s.clicks|num }} clicks"></span>
+      {%- endfor %}
+      <div class="ruler-base" aria-hidden="true"></div>
+      {%- for s in rp.slots %}<small class="tick" style="grid-column: {{ s.pos }}" aria-hidden="true">{{ s.pos }}</small>{% endfor %}
+      <div class="ruler-fold" aria-hidden="true"></div>
+      <div class="ruler-reach" aria-hidden="true"><span>Striking distance, positions 8 to 20: {{ rp.striking|num }} {{ 'query' if rp.striking == 1 else 'queries' }}</span></div>
+    </div>
+    <div class="rank-below">
+      <span class="r-name">Below position 20</span>
+      <span class="rb-value">{{ below.n|num }}</span>
+      <span class="r-figs">{{ 'query' if below.n == 1 else 'queries' }}, {{ below.imp_share|pct0 }} of impressions</span>
+    </div>
+  </div>
+  <details class="rank-table">
+    <summary>{{ icon('chevron-right') }}Show the numbers</summary>
+    <div class="table-wrap">
+      <table class="table compact">
+        <thead><tr><th>Position</th><th class="num">Queries</th><th class="num">Impressions</th><th class="num">Clicks</th></tr></thead>
+        <tbody>
+        {%- for s in rp.slots %}<tr><td>{{ s.pos }}</td><td class="num">{{ s.n|num }}</td><td class="num">{{ s.imps|num }}</td><td class="num">{{ s.clicks|num }}</td></tr>{% endfor %}
+          <tr><td>Below 20</td><td class="num">{{ below.n|num }}</td><td class="num">{{ below.imps|num }}</td><td class="num">{{ below.clicks|num }}</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </details>
+</section>
+{%- endmacro %}
+
+{# Switch between client domains from the breadcrumb. #}
+{% macro client_switcher(current_id, current_name, domains) -%}
+<details class="menu switcher" data-menu>
+  <summary aria-label="{{ current_name }}: switch to another domain"><span class="truncate">{{ current_name }}</span>{{ icon('chevron-down') }}</summary>
+  <div class="menu-panel">
+    <p class="menu-title">Client domains</p>
+    <ul>
+      {%- for nd in domains %}
+      <li><a href="/domains/{{ nd.id }}" {% if nd.id == current_id %}aria-current="page"{% endif %}>{{ health_dot(nd.health) }}<span class="truncate">{{ nd.name }}</span></a></li>
+      {%- endfor %}
+    </ul>
+    <a class="menu-foot" href="/domains/new">{{ icon('plus') }}Add domain</a>
+  </div>
+</details>
+{%- endmacro %}
+
+{# A search term, linked to Google's live results for it. #}
+{% macro query_link(query) -%}
+<a class="q" href="https://www.google.com/search?q={{ query|urlencode }}" target="_blank" rel="noopener noreferrer" title="See Google's results for “{{ query }}”">{{ query }}</a>
+{%- endmacro %}
+
+{# A page shown the way a search result shows it: its title as the link, its address as breadcrumbs. #}
+{% macro result_link(url, title="") -%}
+<a class="result" href="{{ url }}" target="_blank" rel="noopener" title="{{ url }}">
+  {%- if title %}<span class="result-title">{{ title }}</span>{% endif -%}
+  <span class="result-url{% if not title %} solo{% endif %}">{{ url|crumbs }}</span>
+</a>
 {%- endmacro %}
