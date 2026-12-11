@@ -130,7 +130,7 @@
       groups.forEach((group) => {
         const typeOk = state.cat === "all" || group.dataset.category === state.cat;
         let rows = 0;
-        $$("tbody tr", group).forEach((row) => {
+        $$("[data-sev]", group).forEach((row) => {
           const ok = typeOk && state.sev.has(row.dataset.sev) && (!state.q || row.dataset.text.includes(state.q));
           row.hidden = !ok;
           if (ok) rows += 1;
@@ -248,12 +248,34 @@
   const progress = $("#progress");
   if (progress) {
     const log = $("#run-log");
+    // Steps follow the log: a step is under way once its first log line appears, done once the next one does.
+    const steps = $$("[data-run-steps] li");
+    const now = $("[data-run-now]");
+    const showSteps = (text) => {
+      const started = steps.map((li) => li.dataset.start.split("|").some((marker) => text.includes(marker)));
+      let current = "";
+      steps.forEach((li, i) => {
+        const done = i < steps.length - 1 ? started[i + 1] : text.includes("Finished with");
+        const state = done ? "done" : started[i] ? "current" : "todo";
+        li.dataset.state = state;
+        if (state === "current") {
+          li.setAttribute("aria-current", "step");
+          current = $(".rs-name", li).textContent;
+        } else {
+          li.removeAttribute("aria-current");
+        }
+        $(".rs-state", li).textContent = state === "done" ? " (done)" : state === "current" ? " (in progress)" : "";
+      });
+      if (now && current && now.textContent !== `Now: ${current}`) now.textContent = `Now: ${current}`;
+    };
+    showSteps(log.textContent);
     const poll = async () => {
       try {
         const response = await fetch(`/api/runs/${progress.dataset.run}`, { credentials: "same-origin" });
         const data = await response.json();
         log.textContent = data.log;
         log.scrollTop = log.scrollHeight;
+        showSteps(data.log);
         if (data.status !== "queued" && data.status !== "running") {
           window.location.reload();
           return;

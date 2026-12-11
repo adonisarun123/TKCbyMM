@@ -335,6 +335,15 @@ input[type="file"]::file-selector-button { margin-right: 12px; padding: 7px 12px
 .ruler .bar::before { content: ""; position: absolute; left: -1.5px; right: -1.5px; bottom: 0; height: 150px; }
 .ruler .bar:hover, .ruler .bar.is-tip { filter: brightness(1.25) saturate(1.1); }
 .ruler-base { grid-column: 1 / 21; grid-row: 2; align-self: end; height: 1px; background: var(--rule-strong); z-index: 2; }
+/* The compared report: a short line at its count, ringed in the page color so it reads over a bar too. */
+.ruler .ghost { grid-row: 2; align-self: end; height: var(--ph); position: relative; z-index: 2; pointer-events: none; }
+.ruler .ghost::before, .ghost-key { content: ""; height: 2px; border-radius: 1px; background: var(--ink); box-shadow: 0 0 0 1.5px var(--paper); }
+.ruler .ghost::before { position: absolute; left: 16%; right: 16%; top: -1px; }
+.ghost-key { display: inline-block; width: 14px; margin: 0 6px 3px 2px; vertical-align: middle; }
+.r-change { display: inline-flex; align-items: center; gap: 2px; margin-top: 2px; font-size: 13px; font-weight: 600; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.r-change .icon { width: 13px; height: 13px; stroke-width: 2.4; }
+.r-change.good { color: var(--ok-ink); }
+.r-change.bad { color: var(--high-ink); }
 .tick { grid-row: 3; z-index: 1; padding-top: 4px; text-align: center; font-size: 12px; font-stretch: 78%; font-weight: 560; color: var(--ink-3); font-variant-numeric: tabular-nums; line-height: 1.4; }
 .ruler-fold { grid-column: 11; grid-row: 1 / 4; justify-self: start; width: 2px; margin-left: -2.5px; background: var(--ink); z-index: 3; }
 .ruler-reach { grid-column: 8 / 21; grid-row: 4; position: relative; height: 9px; margin: 6px 0 0; border: 1.5px solid var(--ink-3); border-top: 0; border-radius: 0 0 4px 4px; }
@@ -428,6 +437,20 @@ a.q:hover { color: var(--link-hover); }
 .report-pick select { width: auto; min-width: 250px; min-height: 38px; font-size: 14px; }
 .progress { margin-top: 8px; }
 .progress h2 { gap: 12px; }
+/* A run's steps, in order: numbered because they are a sequence. */
+.run-steps { counter-reset: rs; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 4px 0 20px; }
+.run-steps li { counter-increment: rs; position: relative; display: flex; flex-direction: column; gap: 8px; padding-right: 12px; font-size: 14px; color: var(--ink-3); }
+.run-steps li:not(:last-child)::before { content: ""; position: absolute; top: 13px; left: 30px; right: 2px; height: 2px; border-radius: 1px; background: var(--wash-2); }
+.rs-mark { position: relative; z-index: 1; display: grid; place-items: center; width: 28px; height: 28px; border: 2px solid var(--rule-strong); border-radius: 50%; background: var(--paper); font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.rs-mark::after { content: counter(rs); }
+.run-steps li[data-state="current"] { color: var(--ink); font-weight: 600; }
+.run-steps li[data-state="current"] .rs-mark { border-color: var(--link); color: var(--link); box-shadow: 0 0 0 4px var(--link-wash); }
+.run-steps li[data-state="done"] { color: var(--ink-2); }
+.run-steps li[data-state="done"] .rs-mark { border-color: var(--link); background: var(--link); color: var(--on-link); }
+.run-steps li[data-state="done"]::before { background: var(--link); }
+.rs-mark .icon { display: none; width: 15px; height: 15px; stroke-width: 3; }
+.run-steps li[data-state="done"] .rs-mark::after { content: none; }
+.run-steps li[data-state="done"] .rs-mark .icon { display: block; }
 
 /* ---------- Tables ---------- */
 .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
@@ -515,8 +538,13 @@ a.q:hover { color: var(--link-hover); }
 .fg-title { font-size: 16px; font-weight: 680; }
 .fg-sevs { margin-left: auto; }
 .advice { margin: 0 0 12px 28px; padding: 10px 14px; border-left: 3px solid var(--link); background: var(--wash); font-size: 14px; color: var(--ink); max-width: 90ch; }
-.fgroup .table-wrap { margin: 0 0 16px 28px; }
-.fgroup .table td.muted { max-width: 380px; }
+/* Each finding reads like a Fix first entry: the issue, what was measured, the page, and its position. */
+.flist { margin: 0 0 16px 28px; border-top: 1px solid var(--rule); }
+.flist li { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; gap: 4px 16px; padding: 13px 0; border-bottom: 1px solid var(--rule); }
+.flist li:last-child { border-bottom: 0; }
+.fl-sev { padding-top: 1px; }
+.fl-main { min-width: 0; }
+.fl-url { margin-top: 4px; font-size: 14px; }
 .no-match { display: none; padding: 24px 0; color: var(--ink-2); }
 .no-match.show { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 
@@ -702,13 +730,15 @@ a.q:hover { color: var(--link-hover); }
   .ruler-region.two { padding-left: 10px; }
   .ruler-reach span { white-space: normal; width: 100%; text-align: center; font-size: 12px; }
   .fix-list li { grid-template-columns: 26px minmax(0, 1fr); }
-  .fx-pos { grid-column: 2; }
+  .fix-list .fx-pos { grid-column: 2; }
   .overview-side { grid-template-columns: minmax(0, 1fr); }
   .fields, .fields.three, .fields.four { grid-template-columns: minmax(0, 1fr); }
   .span-2 { grid-column: auto; }
   .acct { flex-direction: column; }
   .acct-actions { justify-content: flex-start; }
-  .advice, .fgroup .table-wrap { margin-left: 0; }
+  .advice, .flist { margin-left: 0; }
+  .flist li { grid-template-columns: minmax(0, 1fr); }
+  .fl-sev { justify-self: start; }
   .fg-sevs { margin-left: 28px; flex-basis: 100%; }
   .run-form { gap: 10px; }
   .report-pick { flex-wrap: wrap; }

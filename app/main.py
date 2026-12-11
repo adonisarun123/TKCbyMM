@@ -27,7 +27,7 @@ from .analysis.findings import CATEGORY_ORDER, KINDS, SEVERITY_ORDER
 from .config import settings
 from .db import SessionLocal, init_db
 from .models import Domain, Finding, GoogleAccount, Page, QueryRow, Run, split_list, utcnow
-from .report import RANK_SLOTS, change, crumbs, isodate, priorities, rank_profile
+from .report import RANK_SLOTS, change, compare_ranks, crumbs, isodate, previous_report, priorities, rank_profile, short_date
 from .notify.email import EmailError, send_email
 from .sources import google_auth, gsc
 
@@ -535,15 +535,19 @@ def domain_detail(request: Request, domain_id: int):
             ):
                 top_queries.append({"query": query, "clicks": clicks, "impressions": imps,
                                     "ctr": clicks / imps if imps else 0, "position": pos_weight / imps if imps else 0})
+        earlier = previous_report(session, run)
 
     ranks = rank_profile(run)
+    positions = ranks["positions"] if ranks else {}
+    if ranks and earlier:
+        ranks = compare_ranks(ranks, rank_profile(earlier), short_date(earlier.created_at))
     return render(
         request, "domain_detail.html", d=domain, runs=runs, run=run, groups=_group_findings(findings),
         category_counts=Counter(f.category for f in findings), categories=CATEGORY_ORDER,
         total_findings=len(findings), top_queries=top_queries, top_pages=top_pages, next_run=scheduler.next_run(domain_id),
         running=pipeline.is_running(domain_id), account_label=account_label, nav="domains",
         current_domain=domain_id, priorities=priorities(findings),
-        ranks=ranks, positions=ranks["positions"] if ranks else {},
+        ranks=ranks, positions=positions,
     )
 
 

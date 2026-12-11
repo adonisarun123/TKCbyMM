@@ -62,14 +62,18 @@
   {#- Where the queries rank: bars for positions 1 to 20, the line where page one ends -#}
   {% if ranks %}
   {%- set one, two, below = ranks.page_one, ranks.page_two, ranks.below %}
+  {#- Change since the compared report: more on page one is better; page two stays neutral. -#}
+  {%- macro moved(key) -%}
+  {%- if ranks.compare_label %}{% set d = ranks.deltas[key] %}<br><span style="font-weight:700;color:{{ ('#137333' if d > 0 else '#b3261e' if d < 0 else '#565f70') if key == 'page_one' else '#565f70' }};">{{ '↑ ' ~ (d|num) if d > 0 else '↓ ' ~ ((-d)|num) if d < 0 else 'No change' }} since {{ ranks.compare_label }}</span>{% endif -%}
+  {%- endmacro %}
   <tr><td style="padding:32px 0 0;">
     <h2 style="margin:0;font-family:{{ font }};font-size:21px;line-height:1.25;font-weight:700;color:#1b2333;">Where its {{ ranks.total|num }} queries rank</h2>
     <p style="margin:4px 0 16px;font-family:{{ font }};font-size:14px;line-height:1.5;color:#565f70;">Each bar counts the queries at one average position in Google. Positions 8 to 20, shaded, are in striking distance.</p>
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="table-layout:fixed;">
       <tr>
-        <td colspan="10" valign="bottom" style="padding:0 10px 10px 0;font-family:{{ font }};font-size:13px;line-height:1.4;color:#565f70;"><strong style="font-size:14px;color:#1b2333;">Page one</strong><br><strong style="color:#1b2333;">{{ one.n|num }}</strong> queries, {{ one.imp_share|pct0 }} of impressions</td>
+        <td colspan="10" valign="bottom" style="padding:0 10px 10px 0;font-family:{{ font }};font-size:13px;line-height:1.4;color:#565f70;"><strong style="font-size:14px;color:#1b2333;">Page one</strong><br><strong style="color:#1b2333;">{{ one.n|num }}</strong> queries, {{ one.imp_share|pct0 }} of impressions{{ moved('page_one') }}</td>
         <td width="2" bgcolor="#1b2333" style="width:2px;background:#1b2333;font-size:1px;line-height:1px;">&nbsp;</td>
-        <td colspan="10" valign="bottom" style="padding:0 0 10px 10px;font-family:{{ font }};font-size:13px;line-height:1.4;color:#565f70;"><strong style="font-size:14px;color:#1b2333;">Page two</strong><br><strong style="color:#1b2333;">{{ two.n|num }}</strong> queries, {{ two.imp_share|pct0 }} of impressions</td>
+        <td colspan="10" valign="bottom" style="padding:0 0 10px 10px;font-family:{{ font }};font-size:13px;line-height:1.4;color:#565f70;"><strong style="font-size:14px;color:#1b2333;">Page two</strong><br><strong style="color:#1b2333;">{{ two.n|num }}</strong> queries, {{ two.imp_share|pct0 }} of impressions{{ moved('page_two') }}</td>
       </tr>
       <tr>
         {% for s in ranks.slots %}

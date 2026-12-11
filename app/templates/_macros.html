@@ -74,6 +74,15 @@
 </span>
 {%- endmacro %}
 
+{# How a band's query count moved since the compared report. More on page one is better; for page two and
+   below 20 the direction depends on where the queries came from, so those stay neutral. #}
+{% macro rank_change(rp, key) -%}
+{%- if rp.compare_label %}{% set d = rp.deltas[key] %}
+<span class="r-change {{ ('good' if d > 0 else 'bad' if d < 0 else '') if key == 'page_one' else '' }}">
+  {%- if d > 0 %}{{ icon('arrow-up') }}{{ d|num }}{% elif d < 0 %}{{ icon('arrow-down') }}{{ (-d)|num }}{% else %}No change{% endif %} since {{ rp.compare_label }}</span>
+{%- endif %}
+{%- endmacro %}
+
 {# Where a run's queries rank: one bar per position from 1 to 20, the line where page one ends,
    the striking-distance range the findings use (8 to 20), and everything lower summed at the side. #}
 {% macro ruler(rp, period="") -%}
@@ -81,15 +90,16 @@
 <section class="rank" aria-labelledby="rank-title">
   <div class="rank-head">
     <h2 id="rank-title">Where its {{ rp.total|num }} queries rank</h2>
-    <p>Each query's average position in Google{{ ', ' ~ period if period }}. Bars count queries at each position.</p>
+    <p>Each query's average position in Google{{ ', ' ~ period if period }}. Bars count queries at each position{% if rp.compare_label %}; <span class="ghost-key" aria-hidden="true"></span>short lines mark the report from {{ rp.compare_label }}{% endif %}.</p>
   </div>
   <div class="rank-body">
-    <div class="ruler" role="img" aria-label="{{ one.n|num }} queries rank on page one, {{ two.n|num }} on page two and {{ below.n|num }} below position 20. {{ rp.striking|num }} are in striking distance, positions 8 to 20.">
-      <div class="ruler-region one" aria-hidden="true"><span class="r-name">Page one</span><span class="r-figs"><strong>{{ one.n|num }}</strong> {{ 'query' if one.n == 1 else 'queries' }}, {{ one.imp_share|pct0 }} of impressions</span></div>
-      <div class="ruler-region two" aria-hidden="true"><span class="r-name">Page two</span><span class="r-figs"><strong>{{ two.n|num }}</strong> {{ 'query' if two.n == 1 else 'queries' }}, {{ two.imp_share|pct0 }} of impressions</span></div>
+    <div class="ruler" role="img" aria-label="{{ one.n|num }} queries rank on page one, {{ two.n|num }} on page two and {{ below.n|num }} below position 20. {{ rp.striking|num }} are in striking distance, positions 8 to 20.{% if rp.compare_label %} Since the report from {{ rp.compare_label }}, page one {{ 'gained' if rp.deltas.page_one >= 0 else 'lost' }} {{ rp.deltas.page_one|abs|num }} queries.{% endif %}">
+      <div class="ruler-region one" aria-hidden="true"><span class="r-name">Page one</span><span class="r-figs"><strong>{{ one.n|num }}</strong> {{ 'query' if one.n == 1 else 'queries' }}, {{ one.imp_share|pct0 }} of impressions</span>{{ rank_change(rp, 'page_one') }}</div>
+      <div class="ruler-region two" aria-hidden="true"><span class="r-name">Page two</span><span class="r-figs"><strong>{{ two.n|num }}</strong> {{ 'query' if two.n == 1 else 'queries' }}, {{ two.imp_share|pct0 }} of impressions</span>{{ rank_change(rp, 'page_two') }}</div>
       <div class="ruler-zone" aria-hidden="true"></div>
       {%- for s in rp.slots %}
-      <span class="bar {{ 'one' if s.pos <= 10 else 'two' }}{% if not s.n %} empty{% endif %}" style="grid-column: {{ s.pos }}; --h: {{ s.h }}%; --i: {{ loop.index0 }}" data-tip="Position {{ s.pos }}|{{ s.n|num }} {{ 'query' if s.n == 1 else 'queries' }}|{{ s.imps|num }} impressions, {{ s.clicks|num }} clicks"></span>
+      <span class="bar {{ 'one' if s.pos <= 10 else 'two' }}{% if not s.n %} empty{% endif %}" style="grid-column: {{ s.pos }}; --h: {{ s.h }}%; --i: {{ loop.index0 }}" data-tip="Position {{ s.pos }}|{{ s.n|num }} {{ 'query' if s.n == 1 else 'queries' }}|{{ s.imps|num }} impressions, {{ s.clicks|num }} clicks{% if rp.compare_label %}|{{ s.pn|num }} in the report from {{ rp.compare_label }}{% endif %}"></span>
+      {%- if rp.compare_label and s.pn %}<span class="ghost" style="grid-column: {{ s.pos }}; --ph: {{ s.ph }}%" aria-hidden="true"></span>{% endif %}
       {%- endfor %}
       <div class="ruler-base" aria-hidden="true"></div>
       {%- for s in rp.slots %}<small class="tick" style="grid-column: {{ s.pos }}" aria-hidden="true">{{ s.pos }}</small>{% endfor %}
@@ -100,16 +110,17 @@
       <span class="r-name">Below position 20</span>
       <span class="rb-value">{{ below.n|num }}</span>
       <span class="r-figs">{{ 'query' if below.n == 1 else 'queries' }}, {{ below.imp_share|pct0 }} of impressions</span>
+      {{ rank_change(rp, 'below') }}
     </div>
   </div>
   <details class="rank-table">
     <summary>{{ icon('chevron-right') }}Show the numbers</summary>
     <div class="table-wrap">
       <table class="table compact">
-        <thead><tr><th>Position</th><th class="num">Queries</th><th class="num">Impressions</th><th class="num">Clicks</th></tr></thead>
+        <thead><tr><th>Position</th><th class="num">Queries</th>{% if rp.compare_label %}<th class="num">On {{ rp.compare_label }}</th>{% endif %}<th class="num">Impressions</th><th class="num">Clicks</th></tr></thead>
         <tbody>
-        {%- for s in rp.slots %}<tr><td>{{ s.pos }}</td><td class="num">{{ s.n|num }}</td><td class="num">{{ s.imps|num }}</td><td class="num">{{ s.clicks|num }}</td></tr>{% endfor %}
-          <tr><td>Below 20</td><td class="num">{{ below.n|num }}</td><td class="num">{{ below.imps|num }}</td><td class="num">{{ below.clicks|num }}</td></tr>
+        {%- for s in rp.slots %}<tr><td>{{ s.pos }}</td><td class="num">{{ s.n|num }}</td>{% if rp.compare_label %}<td class="num">{{ s.pn|num }}</td>{% endif %}<td class="num">{{ s.imps|num }}</td><td class="num">{{ s.clicks|num }}</td></tr>{% endfor %}
+          <tr><td>Below 20</td><td class="num">{{ below.n|num }}</td>{% if rp.compare_label %}<td class="num">{{ rp.previous_below|num }}</td>{% endif %}<td class="num">{{ below.imps|num }}</td><td class="num">{{ below.clicks|num }}</td></tr>
         </tbody>
       </table>
     </div>

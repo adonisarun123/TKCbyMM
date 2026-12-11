@@ -16,7 +16,7 @@ from .config import BASE_DIR, settings
 from .db import SessionLocal
 from .models import Finding, Page, QueryRow, Run, utcnow
 from .notify.email import EmailError, send_email
-from .report import change, crumbs, isodate, priorities, rank_profile
+from .report import change, compare_ranks, crumbs, isodate, previous_report, priorities, rank_profile, short_date
 from .sources import crawler, gsc
 
 _executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="run")
@@ -255,6 +255,9 @@ def render_report(session, run: Run, domain) -> tuple[str, str, str]:
     groups = [(KINDS[kind][0], KINDS[kind][1], n) for kind, n in counts.most_common()]
     ranks = rank_profile(run)
     positions = ranks["positions"] if ranks else {}
+    earlier = previous_report(session, run) if ranks else None
+    if earlier:
+        ranks = compare_ranks(ranks, rank_profile(earlier), short_date(earlier.created_at))
     link = f"{settings.app_base_url}/domains/{domain.id}?run={run.id}"
     edit_link = f"{settings.app_base_url}/domains/{domain.id}/edit"
     stats = run.stats or {}
@@ -316,6 +319,10 @@ def render_report(session, run: Run, domain) -> tuple[str, str, str]:
             lines += ["", f"Where its {ranks['total']:,} queries rank: {ranks['page_one']['n']:,} on page one, "
                           f"{ranks['page_two']['n']:,} on page two, {ranks['below']['n']:,} below position 20. "
                           f"{ranks['striking']:,} are in striking distance (positions 8 to 20)."]
+            if ranks.get("compare_label"):
+                d = ranks["deltas"]["page_one"]
+                moved = f"{'gained' if d > 0 else 'lost'} {abs(d):,} queries" if d else "has the same number of queries"
+                lines.append(f"Since the report from {ranks['compare_label']}, page one {moved}.")
         if fixes:
             lines += ["", "Fix first:"]
             lines += [f"{i}. [{x['f'].severity}] {x['f'].title}" + (f" ({x['f'].url})" if x["f"].url else "")

@@ -55,7 +55,14 @@
 <section class="block progress" id="progress" data-run="{{ run.id }}">
   <div class="block-head"><h2><span class="spinner lg" aria-hidden="true"></span>Building the report</h2></div>
   <p class="block-sub">This page updates by itself. You can leave it; the run carries on in the background.</p>
-  <pre class="log" id="run-log" aria-live="polite">{{ run.log }}</pre>
+  <ol class="run-steps" data-run-steps aria-label="Progress">
+    {%- for name, markers in [('Search Console data', 'Fetching Search Console data|No Search Console property set|Search Console skipped'),
+                              ('Crawling the site', 'Crawling '), ('Keyword clouds', 'Building keyword clouds'), ('Checking for issues', 'Checking for issues')] %}
+    <li data-start="{{ markers }}" data-state="todo"><span class="rs-mark" aria-hidden="true">{{ icon('check') }}</span><span class="rs-name">{{ name }}</span><span class="rs-state sr-only"></span></li>
+    {%- endfor %}
+  </ol>
+  <p class="sr-only" aria-live="polite" data-run-now></p>
+  <pre class="log" id="run-log">{{ run.log }}</pre>
 </section>
 
 {% elif run.status == 'failed' %}
@@ -238,7 +245,7 @@
     <a class="btn sm" href="/runs/{{ run.id }}/findings.csv">{{ icon('download') }}Download CSV</a>
   </div>
 
-  {% for g in groups %}{% set has_q = g['items'][0].query %}
+  {% for g in groups %}
   <details class="fgroup" data-category="{{ g.category }}" {% if loop.index <= 2 %}open{% endif %}>
     <summary>
       {{ icon('chevron-right', 'chev') }}
@@ -247,22 +254,19 @@
       <span class="fg-sevs">{{ sev_counts(g.counts) }}</span>
     </summary>
     <p class="advice"><strong>What to do:</strong> {{ g.advice }}</p>
-    <div class="table-wrap">
-      <table class="table compact">
-        <thead><tr><th>Priority</th><th>Issue</th><th>Details</th>{% if has_q %}<th class="pos-col">Position</th>{% endif %}<th>Page</th></tr></thead>
-        <tbody>
-        {% for f in g['items'][:100] %}{% set pos = positions.get(f.query) if f.query else none %}
-          <tr data-sev="{{ f.severity }}" data-text="{{ (f.title ~ ' ' ~ f.detail ~ ' ' ~ f.query ~ ' ' ~ f.url)|lower }}">
-            <td>{{ sev_pill(f.severity) }}</td>
-            <td class="strong">{{ f.title|mark_query(f.query) }}</td>
-            <td class="muted small">{{ f.detail }}</td>
-            {% if has_q %}<td class="pos-col">{% if pos %}{{ pos_mark(pos) }}{% endif %}</td>{% endif %}
-            <td class="page-cell">{% if f.url %}{{ result_link(f.url) }}{% endif %}</td>
-          </tr>
-        {% endfor %}
-        </tbody>
-      </table>
-    </div>
+    <ul class="flist">
+      {% for f in g['items'][:100] %}{% set pos = positions.get(f.query) if f.query else none %}
+      <li data-sev="{{ f.severity }}" data-text="{{ (f.title ~ ' ' ~ f.detail ~ ' ' ~ f.query ~ ' ' ~ f.url)|lower }}">
+        <span class="fl-sev">{{ sev_pill(f.severity) }}</span>
+        <div class="fl-main">
+          <p class="fx-title">{{ f.title|mark_query(f.query) }}</p>
+          {% if f.detail %}<p class="fx-detail">{{ f.detail }}</p>{% endif %}
+          {% if f.url %}<p class="fl-url">{{ result_link(f.url) }}</p>{% endif %}
+        </div>
+        {% if pos %}<div class="fx-pos">{{ pos_mark(pos) }}</div>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
     {% if g['items']|length > 100 %}<p class="more">Showing 100 of {{ g['items']|length|num }}. Download the CSV for the full list.</p>{% endif %}
   </details>
   {% endfor %}

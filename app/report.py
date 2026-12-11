@@ -1,14 +1,15 @@
 """What a finished report says, shared by the web pages and the emailed report: where the queries rank,
 which findings to fix first, and how the numbers changed against the previous period."""
-from datetime import datetime
+from datetime import datetime, timezone
 from functools import lru_cache
 from urllib.parse import unquote, urlparse
 
 from sqlalchemy import func, select
 
 from .analysis.findings import SEVERITY_ORDER
+from .config import settings
 from .db import SessionLocal
-from .models import QueryRow
+from .models import QueryRow, Run
 
 # Positions 1 to 20 (pages one and two) are drawn one by one; everything lower is summed beside them.
 RANK_SLOTS = 20
@@ -66,6 +67,47 @@ def _rank_profile(run_id: int, _finished: str) -> dict:
     }
 
 
+COMPARE_GAP_DAYS = 7
+
+
+def previous_report(session, run):
+    """The report to compare a run with: the latest earlier finished run of the same domain whose search
+    period ended at least a week before this one's. Reruns on the same data would show no change."""
+    if not run or run.status != "done" or not run.period_end:
+        return None
+    try:
+        cutoff = datetime.strptime(run.period_end, "%Y-%m-%d").date().toordinal() - COMPARE_GAP_DAYS
+    except ValueError:
+        return None
+    candidates = session.scalars(
+        select(Run).where(Run.domain_id == run.domain_id, Run.status == "done", Run.id != run.id,
+                          Run.created_at < run.created_at, Run.period_end != "")
+        .order_by(Run.created_at.desc()).limit(50)
+    )
+    for older in candidates:
+        try:
+            if datetime.strptime(older.period_end, "%Y-%m-%d").date().toordinal() <= cutoff:
+                return older
+        except ValueError:
+            continue
+    return None
+
+
+def compare_ranks(current: dict, previous: dict | None, label: str = "") -> dict:
+    """The current profile with the previous report's counts drawn on the same scale.
+    Returns a new dict; the cached profiles are left untouched."""
+    if not previous:
+        return current
+    top = max(max(s["n"] for s in current["slots"]), max(s["n"] for s in previous["slots"])) or 1
+    slots = [dict(s, h=round(100 * s["n"] / top, 1), ph=round(100 * p["n"] / top, 1), pn=p["n"])
+             for s, p in zip(current["slots"], previous["slots"])]
+    return {
+        **current, "slots": slots, "compare_label": label,
+        "deltas": {key: current[key]["n"] - previous[key]["n"] for key in ("page_one", "page_two", "below")},
+        "previous_below": previous["below"]["n"],
+    }
+
+
 def priorities(findings: list, limit: int = 6) -> list:
     """The most urgent findings: high first, then by how many people search for them."""
     ranked = sorted(findings, key=lambda f: (SEVERITY_ORDER[f.severity], -(f.impressions or 0), f.id))
@@ -82,6 +124,14 @@ def crumbs(url: str) -> str:
     if len(segments) > 3:
         segments = [segments[0], "…", segments[-1]]
     return " › ".join([host, *segments])
+
+
+def short_date(value) -> str:
+    """A stored UTC time as a day in the app's time zone: 20 Nov."""
+    if not value:
+        return ""
+    local = value.replace(tzinfo=timezone.utc).astimezone(settings.tz)
+    return f"{local.day} {local:%b}"
 
 
 def isodate(value: str) -> str:
