@@ -4,6 +4,7 @@ import traceback
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from urllib.parse import quote_plus
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from sqlalchemy import insert, select, update
@@ -15,6 +16,7 @@ from .config import BASE_DIR, settings
 from .db import SessionLocal
 from .models import Finding, Page, QueryRow, Run, utcnow
 from .notify.email import EmailError, send_email
+from .report import change, crumbs, isodate, priorities, rank_profile
 from .sources import crawler, gsc
 
 _executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="run")
@@ -23,6 +25,11 @@ _active: dict[int, int] = {}  # domain_id -> run_id
 
 _email_templates = Environment(
     loader=FileSystemLoader(BASE_DIR / "app" / "templates"), autoescape=select_autoescape()
+)
+_email_templates.filters.update(
+    num=lambda v: f"{int(v or 0):,}",
+    pct0=lambda v: f"{(v or 0):.0%}",
+    crumbs=crumbs,
 )
 
 
@@ -242,27 +249,79 @@ def _maybe_email(session, run: Run, domain, send_report: bool, log) -> None:
 
 
 def render_report(session, run: Run, domain) -> tuple[str, str, str]:
+    """The emailed report: the same story as the report page, in mail-client-safe HTML plus plain text."""
     findings = session.scalars(select(Finding).where(Finding.run_id == run.id).order_by(Finding.id)).all()
     counts = Counter(f.kind for f in findings)
     groups = [(KINDS[kind][0], KINDS[kind][1], n) for kind, n in counts.most_common()]
-    top = [f for f in findings if f.severity == "high"][:10] or findings[:10]
+    ranks = rank_profile(run)
+    positions = ranks["positions"] if ranks else {}
     link = f"{settings.app_base_url}/domains/{domain.id}?run={run.id}"
+    edit_link = f"{settings.app_base_url}/domains/{domain.id}/edit"
     stats = run.stats or {}
-    high = stats.get("findings", {}).get("high", 0)
+    prev = stats.get("previous") or {}
+    found = stats.get("findings", {})
+    high = found.get("high", 0)
+    made = (run.created_at or utcnow()).replace(tzinfo=timezone.utc).astimezone(settings.tz)
+    made = f"{made.day} {made:%b %Y}"
+    period = f"{isodate(run.period_start)} to {isodate(run.period_end)}" if run.period_start else ""
+
+    figures = [
+        ("Clicks", f"{stats.get('clicks', 0):,}", change(stats.get("clicks"), prev.get("clicks"))),
+        ("Impressions", f"{stats.get('impressions', 0):,}", change(stats.get("impressions"), prev.get("impressions"))),
+        ("Average CTR", f"{stats.get('ctr', 0):.1%}", change(stats.get("ctr"), prev.get("ctr"))),
+        ("Average position", f"{stats.get('position', 0):.1f}",
+         change(stats.get("position"), prev.get("position"), lower_is_better=True, absolute=True)),
+    ]
+    fixes = []
+    for f in priorities(findings):
+        quoted = f'"{f.query}"'
+        before, after = (f.title.partition(quoted)[0], f.title.partition(quoted)[2]) if f.query and quoted in f.title else (f.title, "")
+        pos = positions.get(f.query) if f.query else None
+        fixes.append({
+            "f": f, "kind": KINDS[f.kind][0], "before": before, "after": after,
+            "query": f.query if f.query and quoted in f.title else "",
+            "search_url": f"https://www.google.com/search?q={quote_plus(f.query)}" if f.query else "",
+            "pos": pos, "band": "page one" if pos and pos < 10.5 else "page two" if pos and pos < 20.5 else "below page two",
+        })
 
     if run.status == "failed":
         subject = f"[Keyword Radar] {domain.name}: run failed"
+        preheader = f"The run for {domain.name} failed. Open the report to see the log."
     else:
         subject = f"[Keyword Radar] {domain.name}: {len(findings)} findings, {high} high priority"
+        clicks = figures[0][2]
+        preheader = f"{stats.get('clicks', 0):,} clicks"
+        if clicks and clicks["dir"] != "flat":
+            preheader += f" ({'up' if clicks['dir'] == 'up' else 'down'} {clicks['text']})"
+        if ranks:
+            preheader += f", {ranks['page_one']['n']:,} queries on page one"
+        preheader += f", {high} high-priority fix{'' if high == 1 else 'es'}."
 
     html = _email_templates.get_template("email_report.html").render(
-        domain=domain, run=run, stats=stats, groups=groups, top=top, link=link
+        subject=subject, preheader=preheader, domain=domain, run=run, made=made, period=period,
+        figures=figures, ranks=ranks, fixes=fixes, groups=groups, found=found, total=len(findings),
+        link=link, edit_link=edit_link, lookback=domain.lookback_days,
     )
-    lines = [subject, "", f"Open the full report: {link}", ""]
+
+    lines = [f"{domain.name}: report from {made}", "", f"Open the full report: {link}", ""]
     if run.status == "failed":
-        lines.append(f"Error: {run.error}")
+        lines.append(f"The run failed: {run.error}")
     else:
-        lines += [f"Clicks: {stats.get('clicks', 0):,}   Impressions: {stats.get('impressions', 0):,}", ""]
-        lines += [f"- {label} ({category}): {n}" for label, category, n in groups]
-        lines += ["", "Top issues:"] + [f"- [{f.severity}] {f.title} {f.url}" for f in top]
+        if period:
+            lines += [f"Search data from {period}, compared with the previous {domain.lookback_days} days.", ""]
+        for label, value, c in figures:
+            lines.append(f"{label}: {value}" + (
+                f" ({c['dir']} {c['text']}, {'better' if c['cls'] == 'good' else 'worse'})" if c and c["dir"] != "flat" else ""))
+        if ranks:
+            lines += ["", f"Where its {ranks['total']:,} queries rank: {ranks['page_one']['n']:,} on page one, "
+                          f"{ranks['page_two']['n']:,} on page two, {ranks['below']['n']:,} below position 20. "
+                          f"{ranks['striking']:,} are in striking distance (positions 8 to 20)."]
+        if fixes:
+            lines += ["", "Fix first:"]
+            lines += [f"{i}. [{x['f'].severity}] {x['f'].title}" + (f" ({x['f'].url})" if x["f"].url else "")
+                      for i, x in enumerate(fixes, 1)]
+        if groups:
+            lines += ["", f"All {len(findings)} findings by type:"] + [f"- {label} ({category}): {n}" for label, category, n in groups]
+    lines += ["", f"You get this email because you're on the alert list for {domain.name} in Keyword Radar. "
+                  f"Change who gets it, or when: {edit_link}"]
     return subject, html, "\n".join(lines)

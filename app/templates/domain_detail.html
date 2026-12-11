@@ -115,7 +115,15 @@
 
 {# ---------------- Overview ---------------- #}
 <section class="tab-panel" id="panel-overview" role="tabpanel" aria-labelledby="tab-overview">
-  {% if ranks %}{{ ruler(ranks, period) }}{% endif %}
+  {% if ranks %}{{ ruler(ranks, period) }}
+  {% else %}
+  <section class="rank rank-empty" aria-labelledby="rank-title">
+    <h2 id="rank-title">Where its queries rank</h2>
+    <p>This report has no Search Console queries, so there's nothing to rank yet.
+      {% if not d.gsc_property %}Add the site's Search Console property under <a href="/domains/{{ d.id }}/edit">Edit</a>, then run it again.
+      {% else %}Check that a connected account can read <code>{{ d.gsc_property }}</code> on the <a href="/accounts">Search Console</a> page, then run it again.{% endif %}</p>
+  </section>
+  {% endif %}
   <div class="overview">
     <section class="block" aria-labelledby="fix-title">
       <div class="block-head">

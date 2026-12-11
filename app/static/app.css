@@ -311,6 +311,8 @@ input[type="file"]::file-selector-button { margin-right: 12px; padding: 7px 12px
 /* ---------- The ranking scale ---------- */
 .rank { margin-bottom: 56px; padding-bottom: 8px; border-bottom: 1px solid var(--rule); }
 .rank-head p { margin-top: 4px; font-size: 14px; color: var(--ink-2); max-width: 75ch; }
+.rank-empty { padding-bottom: 28px; }
+.rank-empty p { margin-top: 6px; color: var(--ink-2); max-width: 75ch; }
 .rank-body { display: grid; grid-template-columns: minmax(0, 1fr) 210px; gap: 40px; margin-top: 22px; align-items: start; }
 .ruler {
   display: grid; grid-template-columns: repeat(20, minmax(0, 1fr)); grid-template-rows: auto 150px 24px 40px;

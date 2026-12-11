@@ -1,43 +1,157 @@
+{#- The emailed report. Mail clients ignore most CSS, so everything is tables and inline styles, in the
+    app's colors: ink #1b2333, secondary #565f70, link blue #1a0dab, page two #7a74d6, rules #e2e5ea. -#}
+{%- set font = "Archivo,'Segoe UI',Helvetica,Arial,sans-serif" -%}
+{%- set rule = "1px solid #e2e5ea" -%}
 <!doctype html>
-<html>
-<body style="margin:0;padding:24px;background:#f6f7fb;font-family:Segoe UI,Helvetica,Arial,sans-serif;color:#1b2333;">
-  <div style="max-width:640px;margin:0 auto;background:#ffffff;border:1px solid #e2e6ef;border-radius:10px;padding:24px;">
-    <p style="margin:0 0 4px;color:#667085;font-size:13px;">Keyword Radar report</p>
-    <h1 style="margin:0 0 16px;font-size:22px;">{{ domain.name }}</h1>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<title>{{ subject }}</title>
+</head>
+<body style="margin:0;padding:0;background:#ffffff;">
+<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#ffffff;">{{ preheader }}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#ffffff;">
+<tr><td align="center" style="padding:28px 16px 40px;">
+<table role="presentation" width="640" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:640px;font-family:{{ font }};color:#1b2333;text-align:left;">
 
-    {% if run.status == 'failed' %}
-    <p style="background:#ffe3e3;color:#c92a2a;padding:12px;border-radius:8px;">The run failed: {{ run.error }}</p>
-    {% else %}
-    <table role="presentation" style="width:100%;border-collapse:collapse;margin-bottom:20px;">
+  {#- Brand line -#}
+  <tr><td style="padding:0 0 14px;border-bottom:3px solid #1a0dab;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+      <td style="font-family:{{ font }};font-size:15px;font-weight:700;color:#1b2333;">Keyword Radar</td>
+      <td align="right" style="font-family:{{ font }};font-size:13px;color:#565f70;">{{ 'Scheduled report' if run.trigger == 'scheduled' else 'Report' }} from {{ made }}</td>
+    </tr></table>
+  </td></tr>
+
+  {#- Title -#}
+  <tr><td style="padding:24px 0 0;">
+    <h1 style="margin:0;font-family:{{ font }};font-size:30px;line-height:1.15;font-weight:800;letter-spacing:-0.4px;color:#1b2333;">{{ domain.name }}</h1>
+    {% if period and run.status != 'failed' %}<p style="margin:6px 0 0;font-family:{{ font }};font-size:15px;line-height:1.5;color:#565f70;">Search data from {{ period }}, compared with the previous {{ lookback }} days.</p>{% endif %}
+  </td></tr>
+
+  {% if run.status == 'failed' %}
+  <tr><td style="padding:24px 0 0;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+      <td style="padding:14px 16px;border-left:4px solid #dc3c3d;background:#fdecea;font-family:{{ font }};font-size:15px;line-height:1.5;color:#b3261e;">
+        <strong>This run failed.</strong> {{ run.error }}
+      </td>
+    </tr></table>
+  </td></tr>
+  {% else %}
+
+  {#- Figures, two by two so they still fit on a phone -#}
+  <tr><td style="padding:24px 0 0;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:{{ rule }};border-bottom:{{ rule }};">
+      {% for row in figures|batch(2) %}{% set first_row = loop.first %}
       <tr>
-        <td style="padding:8px;background:#f1f3f8;border-radius:8px;"><div style="color:#667085;font-size:12px;">Clicks</div><div style="font-size:20px;font-weight:600;">{{ '{:,}'.format(stats.get('clicks', 0)) }}</div></td>
-        <td style="width:8px;"></td>
-        <td style="padding:8px;background:#f1f3f8;border-radius:8px;"><div style="color:#667085;font-size:12px;">Impressions</div><div style="font-size:20px;font-weight:600;">{{ '{:,}'.format(stats.get('impressions', 0)) }}</div></td>
-        <td style="width:8px;"></td>
-        <td style="padding:8px;background:#f1f3f8;border-radius:8px;"><div style="color:#667085;font-size:12px;">High-priority issues</div><div style="font-size:20px;font-weight:600;color:#c92a2a;">{{ stats.get('findings', {}).get('high', 0) }}</div></td>
+        {% for label, value, c in row %}
+        <td width="50%" valign="top" style="padding:14px 0 14px {{ '20px' if loop.index == 2 else '0' }};{% if loop.index == 2 %}border-left:{{ rule }};{% endif %}{% if not first_row %}border-top:{{ rule }};{% endif %}font-family:{{ font }};">
+          <div style="font-size:14px;color:#565f70;">{{ label }}</div>
+          <div style="margin-top:2px;font-size:26px;line-height:1.15;font-weight:700;color:#1b2333;">{{ value }}
+            {%- if c %} <span style="font-size:14px;font-weight:700;color:{{ '#137333' if c.cls == 'good' else '#b3261e' if c.cls == 'bad' else '#565f70' }};">{{ '↑ ' if c.dir == 'up' else '↓ ' if c.dir == 'down' else '' }}{{ c.text }}</span>{% endif %}</div>
+        </td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+    </table>
+    <p style="margin:8px 0 0;font-family:{{ font }};font-size:13px;line-height:1.5;color:#5f6775;">Green means better. For position, lower is better.</p>
+  </td></tr>
+
+  {#- Where the queries rank: bars for positions 1 to 20, the line where page one ends -#}
+  {% if ranks %}
+  {%- set one, two, below = ranks.page_one, ranks.page_two, ranks.below %}
+  <tr><td style="padding:32px 0 0;">
+    <h2 style="margin:0;font-family:{{ font }};font-size:21px;line-height:1.25;font-weight:700;color:#1b2333;">Where its {{ ranks.total|num }} queries rank</h2>
+    <p style="margin:4px 0 16px;font-family:{{ font }};font-size:14px;line-height:1.5;color:#565f70;">Each bar counts the queries at one average position in Google. Positions 8 to 20, shaded, are in striking distance.</p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="table-layout:fixed;">
+      <tr>
+        <td colspan="10" valign="bottom" style="padding:0 10px 10px 0;font-family:{{ font }};font-size:13px;line-height:1.4;color:#565f70;"><strong style="font-size:14px;color:#1b2333;">Page one</strong><br><strong style="color:#1b2333;">{{ one.n|num }}</strong> queries, {{ one.imp_share|pct0 }} of impressions</td>
+        <td width="2" bgcolor="#1b2333" style="width:2px;background:#1b2333;font-size:1px;line-height:1px;">&nbsp;</td>
+        <td colspan="10" valign="bottom" style="padding:0 0 10px 10px;font-family:{{ font }};font-size:13px;line-height:1.4;color:#565f70;"><strong style="font-size:14px;color:#1b2333;">Page two</strong><br><strong style="color:#1b2333;">{{ two.n|num }}</strong> queries, {{ two.imp_share|pct0 }} of impressions</td>
+      </tr>
+      <tr>
+        {% for s in ranks.slots %}
+        {%- set px = ([2, (96 * s.h / 100)|round|int]|max) if s.n else 0 %}
+        {%- set shade = '#efeefb' if s.pos >= 8 else '#ffffff' %}
+        <td valign="bottom" height="100" bgcolor="{{ shade }}" style="height:100px;padding:0 1px;background:{{ shade }};">
+          {%- if px %}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td height="{{ px }}" bgcolor="{{ '#1a0dab' if s.pos <= 10 else '#7a74d6' }}" style="height:{{ px }}px;background:{{ '#1a0dab' if s.pos <= 10 else '#7a74d6' }};font-size:1px;line-height:1px;">&nbsp;</td></tr></table>{% endif -%}
+        </td>
+        {% if s.pos == 10 %}<td width="2" bgcolor="#1b2333" style="width:2px;background:#1b2333;font-size:1px;line-height:1px;">&nbsp;</td>{% endif %}
+        {% endfor %}
+      </tr>
+      <tr>
+        {% for s in ranks.slots %}
+        <td align="center" bgcolor="{{ '#efeefb' if s.pos >= 8 else '#ffffff' }}" style="padding:3px 0 4px;border-top:1px solid #c3c8d1;background:{{ '#efeefb' if s.pos >= 8 else '#ffffff' }};font-family:{{ font }};font-size:11px;line-height:1.2;color:#5f6775;">{{ s.pos if s.pos in (1, 5, 10, 11, 15, 20) else '' }}</td>
+        {% if s.pos == 10 %}<td width="2" bgcolor="#1b2333" style="width:2px;background:#1b2333;font-size:1px;line-height:1px;">&nbsp;</td>{% endif %}
+        {% endfor %}
       </tr>
     </table>
+    <p style="margin:12px 0 0;font-family:{{ font }};font-size:14px;line-height:1.5;color:#565f70;"><strong style="color:#1b2333;">{{ ranks.striking|num }}</strong> queries are in striking distance. <strong style="color:#1b2333;">{{ below.n|num }}</strong> rank below position 20, with {{ below.imp_share|pct0 }} of impressions.</p>
+  </td></tr>
+  {% endif %}
 
-    {% if groups %}
-    <h2 style="font-size:16px;margin:0 0 8px;">Findings by type</h2>
-    <table role="presentation" style="width:100%;border-collapse:collapse;margin-bottom:20px;font-size:14px;">
-      {% for label, category, n in groups %}
-      <tr><td style="padding:6px 0;border-bottom:1px solid #eef0f3;">{{ label }} <span style="color:#667085;">· {{ category }}</span></td><td style="padding:6px 0;border-bottom:1px solid #eef0f3;text-align:right;font-weight:600;">{{ n }}</td></tr>
+  {#- Fix first: the same ranked list as the report page -#}
+  {% if fixes %}
+  <tr><td style="padding:32px 0 0;">
+    <h2 style="margin:0;font-family:{{ font }};font-size:21px;line-height:1.25;font-weight:700;color:#1b2333;">Fix first</h2>
+    <p style="margin:4px 0 12px;font-family:{{ font }};font-size:14px;line-height:1.5;color:#565f70;">The most urgent fixes, ordered by priority and then by how many people search for them.</p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+      {% for x in fixes %}{% set f = x.f %}
+      <tr>
+        <td width="30" valign="top" style="padding:14px 0;border-top:{{ rule }};font-family:{{ font }};font-size:20px;line-height:1.2;font-weight:700;color:#5f6775;">{{ loop.index }}</td>
+        <td valign="top" style="padding:14px 0;border-top:{{ rule }};font-family:{{ font }};">
+          <div style="font-size:15px;line-height:1.4;font-weight:600;color:#1b2333;">
+            {%- if x.query %}{{ x.before }}“<a href="{{ x.search_url }}" style="color:#1a0dab;text-decoration:none;">{{ x.query }}</a>”{{ x.after }}{% else %}{{ f.title }}{% endif -%}
+          </div>
+          {% if f.detail %}<div style="margin-top:2px;font-size:14px;line-height:1.5;color:#565f70;">{{ f.detail }}</div>{% endif %}
+          <div style="margin-top:6px;font-size:13px;line-height:1.6;color:#565f70;">
+            {%- if f.severity == 'high' %}<span style="display:inline-block;padding:0 8px;border-radius:10px;background:#fdecea;color:#b3261e;font-weight:700;">High</span>
+            {%- elif f.severity == 'medium' %}<span style="display:inline-block;padding:0 8px;border-radius:10px;background:#fef4d8;color:#8a4b00;font-weight:700;">Medium</span>
+            {%- else %}<span style="display:inline-block;padding:0 8px;border-radius:10px;background:#eef1f5;color:#3d4655;font-weight:700;">Low</span>{% endif %}
+            &nbsp;{{ x.kind }}{% if x.pos %}, position {{ '%.1f' % x.pos }} ({{ x.band }}){% endif %}
+          </div>
+          {% if f.url %}<div style="margin-top:2px;font-size:13px;line-height:1.5;"><a href="{{ f.url }}" style="color:#1a0dab;text-decoration:none;">{{ f.url|crumbs }}</a></div>{% endif %}
+        </td>
+      </tr>
       {% endfor %}
     </table>
-    {% endif %}
+  </td></tr>
+  {% endif %}
 
-    {% if top %}
-    <h2 style="font-size:16px;margin:0 0 8px;">Top issues</h2>
-    <ul style="padding-left:18px;margin:0 0 20px;font-size:14px;line-height:1.5;">
-      {% for f in top %}
-      <li style="margin-bottom:6px;"><strong>{{ f.title }}</strong><br><span style="color:#667085;">{{ f.detail }}</span>{% if f.url %}<br><a href="{{ f.url }}" style="color:#3b5bdb;">{{ f.url }}</a>{% endif %}</li>
+  {#- Every finding, counted by type -#}
+  {% if groups %}
+  <tr><td style="padding:28px 0 0;">
+    <h2 style="margin:0;font-family:{{ font }};font-size:21px;line-height:1.25;font-weight:700;color:#1b2333;">All {{ total|num }} findings</h2>
+    <p style="margin:4px 0 12px;font-family:{{ font }};font-size:14px;line-height:1.5;color:#565f70;">{{ found.get('high', 0)|num }} high, {{ found.get('medium', 0)|num }} medium and {{ found.get('low', 0)|num }} low priority.</p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+      {% for label, category, n in groups %}
+      <tr>
+        <td style="padding:8px 0;border-top:{{ rule }};font-family:{{ font }};font-size:14px;line-height:1.4;color:#1b2333;">{{ label }} <span style="display:inline-block;margin-left:6px;padding:0 6px;border-radius:4px;background:#e9ecf2;color:#565f70;font-size:12px;font-weight:700;">{{ category }}</span></td>
+        <td align="right" style="padding:8px 0;border-top:{{ rule }};font-family:{{ font }};font-size:14px;font-weight:700;color:#1b2333;">{{ n|num }}</td>
+      </tr>
       {% endfor %}
-    </ul>
-    {% endif %}
-    {% endif %}
+    </table>
+  </td></tr>
+  {% endif %}
+  {% endif %}
 
-    <p style="margin:0;"><a href="{{ link }}" style="display:inline-block;background:#3b5bdb;color:#ffffff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:600;">Open the full report</a></p>
-  </div>
+  {#- The one action -#}
+  <tr><td style="padding:28px 0 0;">
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+      <td bgcolor="#1a0dab" style="border-radius:6px;background:#1a0dab;">
+        <a href="{{ link }}" style="display:inline-block;padding:12px 20px;font-family:{{ font }};font-size:15px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:6px;">{{ 'Open the run log' if run.status == 'failed' else 'Open the full report' }}</a>
+      </td>
+    </tr></table>
+  </td></tr>
+
+  <tr><td style="padding:32px 0 0;">
+    <p style="margin:0;padding-top:14px;border-top:{{ rule }};font-family:{{ font }};font-size:13px;line-height:1.5;color:#5f6775;">You get this email because you're on the alert list for {{ domain.name }} in Keyword Radar. To change who gets it, or when, edit <a href="{{ edit_link }}" style="color:#1a0dab;">{{ domain.name }}'s settings</a>.</p>
+  </td></tr>
+
+</table>
+</td></tr>
+</table>
 </body>
 </html>
