@@ -293,11 +293,21 @@ In the Cloudflare dashboard, in this order, so the address is protected before i
 
    2. On the server, run `mkdir -p ~/keyword-radar/data`. Copy the database there as `keyword_radar.db`,
       together with `data/secret.key` unless `APP_SECRET_KEY` is set: without that key, the Search Console
-      accounts must be connected again. With Google Cloud, from your computer:
+      accounts must be connected again. With the gcloud CLI, from your computer:
 
       ```bash
       gcloud compute scp data/for-server.db VM_NAME:~/keyword-radar/data/keyword_radar.db --zone=ZONE
       gcloud compute scp data/secret.key VM_NAME:~/keyword-radar/data/ --zone=ZONE
+      ```
+
+      Without the gcloud CLI, use the browser: on the **VM instances** page of the Google Cloud console,
+      click **SSH** next to the VM. In the window that opens, click the upload icon, choose
+      `data/for-server.db` and select **Upload Files**, then do the same for `data/secret.key`. Both land in
+      your home folder on the server, so move them into place there:
+
+      ```bash
+      mv ~/for-server.db ~/keyword-radar/data/keyword_radar.db
+      mv ~/secret.key ~/keyword-radar/data/
       ```
 
 3. Start it:
