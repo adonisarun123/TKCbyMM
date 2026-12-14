@@ -205,22 +205,145 @@ starts from its next due time. The run log says when a run was a catch-up.
 The dashboard shows a **Setup needed** box while something would stop scheduled reports from reaching
 anyone: email not set up, a domain with no alert emails, or a site whose firewall blocks the crawler.
 
-The simplest option is a small always-on server, such as a Google Compute Engine `e2-small` VM or any VPS,
-running the Docker image:
+The simplest way to keep it running is a small always-on server: see [Host it on a server](#host-it-on-a-server).
+
+## Host it on a server
+
+`docker-compose.yml` runs two containers on a small Linux server: the app, and Cloudflare's `cloudflared`,
+which connects out to Cloudflare so the team opens the app at an address such as
+`https://radar.your-agency.com`. The server needs no open ports and no certificate of its own, and
+Cloudflare Access asks everyone to sign in before a request reaches the app.
+
+You need:
+
+- **A Linux server that stays on.** A Google Compute Engine **e2-micro** VM is enough. It is in Google's
+  free tier in us-west1, us-central1 and us-east1, with a standard persistent disk of up to 30 GB. Any VPS
+  works too.
+- **A domain on Cloudflare**, on any plan including the free one. The app gets a subdomain of it, such as
+  `radar`.
+
+### 1. Prepare the server
+
+1. Create the VM with a current Ubuntu LTS image. On Google Cloud, change the boot disk type to
+   **Standard persistent disk**, which is the one the free tier covers. Keep the external IP address: the
+   server needs it to reach Google, the client sites and your mail server. It needs no firewall rules for
+   HTTP or HTTPS.
+2. An e2-micro has 1 GB of memory. Add a swap file so a large report can't run it out of memory:
+
+   ```bash
+   sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile
+   sudo mkswap /swapfile && sudo swapon /swapfile
+   echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+   ```
+
+3. Install Docker Engine and its Compose plugin with
+   [Docker's instructions for Ubuntu](https://docs.docker.com/engine/install/ubuntu/) (install using the
+   `apt` repository). Let your user run Docker, then sign out and back in:
+
+   ```bash
+   sudo usermod -aG docker $USER
+   ```
+
+4. Get the code:
+
+   ```bash
+   git clone https://github.com/adonisarun123/TKCbyMM.git keyword-radar
+   cd keyword-radar
+   ```
+
+   If the repository is private, GitHub asks for your username and a personal access token as the password.
+
+### 2. Set up Cloudflare
+
+In the Cloudflare dashboard, in this order, so the address is protected before it goes live:
+
+1. **Sign-in method.** Zero Trust > **Integrations** > **Identity providers** >
+   **Add new identity provider** > **One-time PIN**. People then sign in with a code sent to their email.
+   You can add Google here too.
+2. **Access application.** Zero Trust > **Access controls** > **Applications** >
+   **Create new application** > **Self-hosted and private**. Under **Add public hostname**, enter the
+   subdomain (`radar`) and pick your domain. Add a policy with the action **Allow** and an **Include** rule:
+   **Emails ending in** `@your-agency.com`, or **Emails** to list people one by one. Select
+   **One-time PIN** among the application's identity providers, then **Create**.
+3. **Tunnel.** **Networking** > **Tunnels** > **Create a tunnel**. Name it `keyword-radar` and select
+   **Create Tunnel**. The page shows an install command: copy the long token after `--token`, but don't run
+   the command. Keep the page open.
+
+### 3. Configure and start it
+
+1. On the server, create `.env` from `.env.example` (`cp .env.example .env`) and fill it in as you would on
+   your computer, or copy the `.env` from your computer. Then set:
+   - `CLOUDFLARE_TUNNEL_TOKEN` to the token from the tunnel page.
+   - `APP_BASE_URL` to the new address, such as `https://radar.your-agency.com`, so links in emails work.
+   - `APP_PASSWORD` only if you want a second sign-in, because Cloudflare Access already asks everyone to
+     sign in.
+   - If you use **Connect a Google account**, add `https://radar.your-agency.com/accounts/google/callback`
+     to the OAuth client's authorized redirect URIs.
+
+   Docker Compose reads `.env` too and treats `$` as the start of a variable, so put any value that
+   contains `$` in single quotes.
+2. To bring the domains, connected accounts and report history from your computer (skip this to start
+   empty):
+   1. Stop Keyword Radar on your computer. In its folder, copy the database with SQLite's backup, which
+      also picks up changes not yet written to the main file:
+
+      ```bash
+      python -c "import sqlite3; c = sqlite3.connect('data/for-server.db'); sqlite3.connect('data/keyword_radar.db').backup(c); c.close()"
+      ```
+
+   2. On the server, run `mkdir -p ~/keyword-radar/data`. Copy the database there as `keyword_radar.db`,
+      together with `data/secret.key` unless `APP_SECRET_KEY` is set: without that key, the Search Console
+      accounts must be connected again. With Google Cloud, from your computer:
+
+      ```bash
+      gcloud compute scp data/for-server.db VM_NAME:~/keyword-radar/data/keyword_radar.db --zone=ZONE
+      gcloud compute scp data/secret.key VM_NAME:~/keyword-radar/data/ --zone=ZONE
+      ```
+
+3. Start it:
+
+   ```bash
+   docker compose up -d --build
+   docker compose ps
+   ```
+
+   Wait until the app's status shows `healthy`. `docker compose logs tunnel` should then show
+   `Registered tunnel connection`.
+4. Back on the tunnel page, select **Continue** once the tunnel shows as connected. On its **Routes** tab,
+   choose **Add route** > **Published application**. Enter the same subdomain and domain as the Access
+   application, with the **Service URL** `http://app:8000`, and select **Add route**.
+5. Open `https://radar.your-agency.com`, sign in with the code Cloudflare emails you, and check the
+   dashboard.
+6. Stop the copy on your computer for good. Only one copy may run, or every scheduled report would run, and
+   be emailed, twice.
+
+### Day to day
+
+- **Update:** `git pull`, then `docker compose pull` and `docker compose up -d --build`.
+- **After changing `.env`:** `docker compose up -d` starts the app again with the new settings.
+- **Logs:** `docker compose logs -f app`.
+- **Back up**, which is safe while it runs. Then copy `data/backup.db` and `data/secret.key` off the server:
+
+  ```bash
+  docker compose exec app python -c "import sqlite3; c = sqlite3.connect('data/backup.db'); sqlite3.connect('data/keyword_radar.db').backup(c); c.close()"
+  ```
+
+- **From the server itself**, the app answers at `http://127.0.0.1:8000`, for example through
+  `ssh -L 8000:127.0.0.1:8000 your-server` if Cloudflare is unreachable.
+
+### Other ways to host it
+
+**Behind your own HTTPS proxy** (Caddy, nginx or a load balancer) instead of Cloudflare: run the app
+container on its own, set `APP_PASSWORD` so everyone signs in with `APP_USERNAME` and that password, and set
+`APP_BASE_URL` to the address people open.
 
 ```bash
 docker build -t keyword-radar .
-docker run -d --restart unless-stopped -p 8000:8000 \
-  --env-file .env -v $(pwd)/secrets:/app/secrets:ro -v keyword-radar-data:/app/data keyword-radar
+docker run -d --restart unless-stopped -p 127.0.0.1:8000:8000 \
+  --env-file .env -v $(pwd)/secrets:/app/secrets:ro -v $(pwd)/data:/app/data keyword-radar
 ```
 
-Before you put it on a server:
-
-- Set `APP_PASSWORD`. Everyone signs in with `APP_USERNAME` and that password.
-- Put it behind HTTPS (a reverse proxy such as Caddy or nginx, or a load balancer).
-- Set `APP_BASE_URL` to the address people will open, so links in emails work.
-
-Cloud Run is a poor fit as-is: it stops idle containers, which also stops the scheduler, and its disk is
+**Cloud Run** is a poor fit as-is: it stops idle containers, which also stops the scheduler, and its disk is
 temporary. To use it anyway, set the minimum instances to 1 with CPU always allocated, and point
 `DATABASE_URL` at Cloud SQL Postgres (`pip install "psycopg[binary]"`, then
 `DATABASE_URL=postgresql+psycopg://user:pass@host/dbname`).

@@ -1,0 +1,48 @@
+# Keyword Radar on a server, reached through a Cloudflare Tunnel. See "Host it on a server" in the README.
+#
+# cloudflared connects out to Cloudflare and passes the team's requests to the app over the network
+# Compose creates, so the server needs no open ports and no certificate. Cloudflare Access signs people in.
+#
+#   docker compose up -d --build    start it, or update it after a git pull
+#   docker compose logs -f app      follow the app's log
+#   docker compose down             stop it (the database in ./data is kept)
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  # One copy only: the scheduler runs inside the app, so a second copy would run every report twice.
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Listen on the Compose network so cloudflared can reach the app, whatever .env says.
+      HOST: 0.0.0.0
+      PORT: "8000"
+    volumes:
+      - ./data:/app/data            # the database, and secret.key when APP_SECRET_KEY is empty
+      - ./secrets:/app/secrets:ro   # optional: the key file named in GOOGLE_APPLICATION_CREDENTIALS
+    ports:
+      - "127.0.0.1:8000:8000"       # reachable from this server only, for example through an SSH tunnel
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=5)"]
+      interval: 15s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    logging: *logging
+
+  tunnel:
+    image: cloudflare/cloudflared:latest   # docker compose pull fetches a newer version
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN in .env, see the README}
+    depends_on:
+      app:
+        condition: service_healthy
+    logging: *logging
