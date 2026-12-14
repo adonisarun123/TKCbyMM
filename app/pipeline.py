@@ -72,7 +72,7 @@ def _execute(domain_id: int, run_id: int, send_report: bool, note: str = "") -> 
             domain = run.domain
 
             def log(message: str) -> None:
-                stamp = datetime.now(timezone.utc).strftime("%H:%M:%S")
+                stamp = datetime.now(settings.tz).strftime("%H:%M:%S")
                 run.log = f"{run.log or ''}[{stamp}] {message}\n"
                 session.commit()
 
